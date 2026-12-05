@@ -28,7 +28,7 @@ pub trait Platform: Send + Sync {
     /// The game's renderer, for the bus preview and the city map: the launcher service's
     /// request and its answer (see `omsi-app`'s `launcher::service`).
     fn renderer(&self, req: Value, wait: Duration) -> Result<(Value, Vec<u8>), String>;
-    /// The self-check's mode (`OPENOMSI_LAUNCHER_SELFTEST`), if one runs.
+    /// The self-check's mode (`OPENBUS_LAUNCHER_SELFTEST`), if one runs.
     fn selftest(&self) -> Option<String> {
         None
     }
@@ -743,14 +743,14 @@ mod setup_tests {
 
     #[test]
     fn a_folder_that_is_no_complete_omsi_2_is_not_saved() {
-        let home = std::env::temp_dir().join(format!("openomsi-setup-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("openbus-setup-{}", std::process::id()));
         let not_omsi = home.join("Downloads");
         std::fs::create_dir_all(&not_omsi).unwrap();
         let was = (std::env::var_os("HOME"), std::env::var_os("USERPROFILE"));
         std::env::set_var("HOME", &home);
         std::env::set_var("USERPROFILE", &home);
         let r = config_save(not_omsi.to_string_lossy().to_string(), String::new()).unwrap();
-        let written = home.join(".openomsi").join("launcher.json").exists();
+        let written = home.join(".openbus").join("launcher.json").exists();
         for (k, v) in [("HOME", was.0), ("USERPROFILE", was.1)] {
             match v {
                 Some(v) => std::env::set_var(k, v),
@@ -786,7 +786,7 @@ mod game_end_tests {
 
     #[test]
     fn a_crash_and_a_server_kick_are_told_and_a_stop_or_a_clean_end_is_not() {
-        let dir = std::env::temp_dir().join(format!("openomsi-game-end-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openbus-game-end-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let game = |pid: u32, log: &str| {
             let p = dir.join(format!("game-{pid}.log"));
@@ -797,7 +797,7 @@ mod game_end_tests {
         let (event, what) = game_ended(&crashed).unwrap();
         assert_eq!(event, "game-crashed");
         assert_eq!(what["lost"], json!(true));
-        let kicked = game(12, &format!("[t INFO x] starting the game: omsi\n[t WARN openomsi_game::lan] {}Expelled: dangerous driving\n[t INFO x] game ends\n", omsi_net::LEFT_SERVER));
+        let kicked = game(12, &format!("[t INFO x] starting the game: omsi\n[t WARN openbus_game::lan] {}Expelled: dangerous driving\n[t INFO x] game ends\n", omsi_net::LEFT_SERVER));
         assert_eq!(game_ended(&kicked).map(|(e, w)| (e, w["why"].clone())), Some(("game-disconnected", json!("Expelled: dangerous driving"))));
         assert!(game_ended(&game(13, "[t INFO x] starting the game: omsi\n[t INFO x] game ends\n")).is_none());
         let mut stopped = game(14, "[t INFO x] starting the game: omsi\n[t ERROR x] the game stopped on an error: panicked at a.rs:1:1\n");
@@ -827,7 +827,7 @@ mod custom_weather_tests {
 
 // --- the model test ----------------------------------------------------------------
 
-/// The game program loads `bus` as it would for a drive (`openomsi --check-vehicle`) and
+/// The game program loads `bus` as it would for a drive (`openbus --check-vehicle`) and
 /// answers its loaders' warnings and errors and the model's missing textures as JSON.
 fn model_check(bus: String) -> Answer {
     let game = core::game_binary().ok_or_else(|| "the game program was not found: set it under Setup".to_string())?;

@@ -21,7 +21,7 @@ pub struct Camera {
     pub pitch: f32,
     /// `[add_camera_reflexion_2]` extra parameter.
     pub extra: Option<f32>,
-    /// `[add_camera_reflexion_static]` (openOMSI): a camera for a screen (CCTV), not a mirror
+    /// `[add_camera_reflexion_static]` (openBus): a camera for a screen (CCTV), not a mirror
     /// - it looks where its yaw and pitch point, whoever looks at its picture.
     pub fixed: bool,
 }

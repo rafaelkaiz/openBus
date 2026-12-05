@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 /// The avatars' archive (a pre-release of the project's own), its SHA-256 and size.
-const PACK_URL: &str = "https://github.com/openOMSI-org/openOMSI/releases/download/avatars-1/openOMSI-avatars-1.zip";
+const PACK_URL: &str = "https://github.com/rafaelkaiz/openBus/releases/download/avatars-1/openBus-avatars-1.zip";
 const PACK_SHA256: &str = "ead00bbfbf66165336dcd40323569840c18e148ee79c3e7d097d198ad4b12d6a";
 const PACK_BYTES: u64 = 312_516_588;
 
@@ -21,7 +21,7 @@ pub struct Avatar {
 }
 
 /// Where the pack is looked for: `OMSI_AVATARS_DIR`, then `avatars` beside the program (and
-/// in the macOS bundle's resources), then in the user's openOMSI folder.
+/// in the macOS bundle's resources), then in the user's openBus folder.
 fn dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     if let Some(d) = omsi_cfg::flags::OMSI_AVATARS_DIR.var() {
@@ -37,7 +37,7 @@ fn dirs() -> Vec<PathBuf> {
 
 /// Where a downloaded pack goes.
 pub fn user_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(|h| PathBuf::from(h).join(".openomsi").join("avatars"))
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(|h| PathBuf::from(h).join(".openbus").join("avatars"))
 }
 
 /// The folder of the pack, if there is one.
@@ -76,7 +76,7 @@ pub fn fetching() -> bool {
 static FETCHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Fetch the pack in the background when there is none yet: the release asset `avatars-1`
-/// of the project, checked and unpacked into the user's openOMSI folder. The avatars are
+/// of the project, checked and unpacked into the user's openBus folder. The avatars are
 /// drawn from the next drive on.
 pub fn fetch_if_missing() {
     static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -85,7 +85,7 @@ pub fn fetch_if_missing() {
     }
     let Some(dir) = user_dir() else { return };
     let part = dir.with_extension("zip.part");
-    // (another openOMSI process - the launcher, the game - is fetching it now)
+    // (another openBus process - the launcher, the game - is fetching it now)
     if std::fs::metadata(&part).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age.as_secs() < 120) {
         return;
     }

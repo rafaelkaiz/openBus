@@ -1,4 +1,4 @@
-// Model test: a bus loaded by the game program itself (`openomsi --check-vehicle`),
+// Model test: a bus loaded by the game program itself (`openbus --check-vehicle`),
 // every warning and error of its loaders listed - what a modder used to read off the terminal
 // while working on a model - with the model's textures looked for.
 

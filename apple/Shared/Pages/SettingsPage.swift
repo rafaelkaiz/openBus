@@ -300,7 +300,7 @@ struct SettingsPage: View {
                 .buttonStyle(.secondary)
                 Spacer()
             }
-            Text("openOMSI \(store.version) (\(store.build))").font(.inter(12)).foregroundStyle(Theme.muted)
+            Text("openBus \(store.version) (\(store.build))").font(.inter(12)).foregroundStyle(Theme.muted)
         }
     }
 }

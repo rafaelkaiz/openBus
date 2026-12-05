@@ -1,4 +1,4 @@
-# Builds openOMSI for Windows and Linux (x64, ARM64), macOS (Apple silicon, Intel) and Android
+# Builds openBus for Windows and Linux (x64, ARM64), macOS (Apple silicon, Intel) and Android
 # (plus the dedicated server for Linux and Windows) when a maintainer runs it from main
 # (Actions -> Release -> Run workflow) and publishes them as the beta (pre-release)
 # v<MAJOR.MINOR.PATCH>; promote.yml makes a tested beta the stable release. A push to main
@@ -47,7 +47,7 @@ jobs:
         run: echo "version=$(sh scripts/version.sh)${PR:+-pr$PR}" >> "$GITHUB_OUTPUT"
       - env:
           VERSION: ${{ steps.v.outputs.version }}
-        run: echo "### openOMSI $VERSION" >> "$GITHUB_STEP_SUMMARY"
+        run: echo "### openBus $VERSION" >> "$GITHUB_STEP_SUMMARY"
 
   windows:
     needs: version
@@ -63,7 +63,7 @@ jobs:
           - target: aarch64-pc-windows-msvc
             arch: arm64
     env:
-      OPENOMSI_VERSION: ${{ needs.version.outputs.version }}
+      OPENBUS_VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -147,19 +147,19 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          $name = "openOMSI-$env:OPENOMSI_VERSION-windows-${{ matrix.arch }}"
+          $name = "openBus-$env:OPENBUS_VERSION-windows-${{ matrix.arch }}"
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item README.md, LICENSE dist/windows/
           Compress-Archive -Path dist/windows/* -DestinationPath "out/$name.zip"
           # the dedicated server for Windows (Server 2016 and later): the same program
           # started with --server, and start.cmd
           New-Item -ItemType Directory -Force dist/server | Out-Null
-          Copy-Item dist/windows/openomsi.exe, dist/windows/vcruntime140.dll, dist/windows/vcruntime140_1.dll, dist/windows/msvcp140.dll, scripts/server/start.cmd, LICENSE dist/server/
+          Copy-Item dist/windows/openbus.exe, dist/windows/vcruntime140.dll, dist/windows/vcruntime140_1.dll, dist/windows/msvcp140.dll, scripts/server/start.cmd, LICENSE dist/server/
           # (Steam's library: the x64 program does not start without it beside it)
           if (Test-Path dist/windows/steam_api64.dll) { Copy-Item dist/windows/steam_api64.dll dist/server/ }
           Copy-Item docs/SERVER.md dist/server/README.md
-          New-Item -ItemType File -Force dist/server/.openomsi-content | Out-Null
-          Compress-Archive -Path dist/server/* -DestinationPath "out/openOMSI-$env:OPENOMSI_VERSION-server-windows-${{ matrix.arch }}.zip"
+          New-Item -ItemType File -Force dist/server/.openbus-content | Out-Null
+          Compress-Archive -Path dist/server/* -DestinationPath "out/openBus-$env:OPENBUS_VERSION-server-windows-${{ matrix.arch }}.zip"
       - uses: actions/upload-artifact@v7
         with:
           # (a release keeps its files; a pull request's test builds are fetched within days)
@@ -181,8 +181,8 @@ jobs:
           - target: x86_64-apple-darwin
             arch: x64
     env:
-      OPENOMSI_VERSION: ${{ needs.version.outputs.version }}
-      OPENOMSI_TARGET: ${{ matrix.target }}
+      OPENBUS_VERSION: ${{ needs.version.outputs.version }}
+      OPENBUS_TARGET: ${{ matrix.target }}
       MACOSX_DEPLOYMENT_TARGET: '11.0'
     steps:
       - uses: actions/checkout@v7
@@ -201,7 +201,7 @@ jobs:
         run: |
           mkdir -p out
           cp README.md LICENSE dist/macos/
-          cd dist/macos && ditto -c -k --sequesterRsrc . "../../out/openOMSI-$OPENOMSI_VERSION-macos-${{ matrix.arch }}.zip"
+          cd dist/macos && ditto -c -k --sequesterRsrc . "../../out/openBus-$OPENBUS_VERSION-macos-${{ matrix.arch }}.zip"
       - uses: actions/upload-artifact@v7
         with:
           # (a release keeps its files; a pull request's test builds are fetched within days)
@@ -222,7 +222,7 @@ jobs:
             arch: arm64
     runs-on: ${{ matrix.runner }}
     env:
-      OPENOMSI_VERSION: ${{ needs.version.outputs.version }}
+      OPENBUS_VERSION: ${{ needs.version.outputs.version }}
     steps:
       # The x64 job builds the whole workspace's tests and then the release on one runner,
       # more than its free disk holds: full, the runner stopped answering mid-build ("lost
@@ -275,8 +275,8 @@ jobs:
           mkdir -p out
           cp README.md LICENSE dist/linux/
           cp LICENSE dist/server/
-          (cd dist/linux && zip -qr "../../out/openOMSI-$OPENOMSI_VERSION-linux-${{ matrix.arch }}.zip" .)
-          (cd dist/server && zip -qr "../../out/openOMSI-$OPENOMSI_VERSION-server-linux-${{ matrix.arch }}.zip" .)
+          (cd dist/linux && zip -qr "../../out/openBus-$OPENBUS_VERSION-linux-${{ matrix.arch }}.zip" .)
+          (cd dist/server && zip -qr "../../out/openBus-$OPENBUS_VERSION-server-linux-${{ matrix.arch }}.zip" .)
       - uses: actions/upload-artifact@v7
         with:
           # (a release keeps its files; a pull request's test builds are fetched within days)
@@ -289,12 +289,12 @@ jobs:
     if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'android' }}
     runs-on: ubuntu-latest
     env:
-      OPENOMSI_VERSION: ${{ needs.version.outputs.version }}
-      # the signing key (base64 of a keystore, alias openomsi, password android); without
+      OPENBUS_VERSION: ${{ needs.version.outputs.version }}
+      # the signing key (base64 of a keystore, alias openbus, password android); without
       # it every build is signed with a new key and does not install over the last one
       ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
       # a pull request's APK is an app of its own beside the release (scripts/build-android.sh)
-      OPENOMSI_PR: ${{ github.event.pull_request.number }}
+      OPENBUS_PR: ${{ github.event.pull_request.number }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -318,10 +318,10 @@ jobs:
       - name: Package
         run: |
           mkdir -p out
-          cp "dist/android/openOMSI-$OPENOMSI_VERSION.apk" "out/openOMSI-$OPENOMSI_VERSION-android-arm64.apk"
-          # (and under a name of its own: releases/latest/download/openOMSI-android.apk is
+          cp "dist/android/openBus-$OPENBUS_VERSION.apk" "out/openBus-$OPENBUS_VERSION-android-arm64.apk"
+          # (and under a name of its own: releases/latest/download/openBus-android.apk is
           # always the newest stable APK - for a phone whose installed build cannot update itself)
-          cp "dist/android/openOMSI-$OPENOMSI_VERSION.apk" "out/openOMSI-android.apk"
+          cp "dist/android/openBus-$OPENBUS_VERSION.apk" "out/openBus-android.apk"
       - uses: actions/upload-artifact@v7
         with:
           # (a release keeps its files; a pull request's test builds are fetched within days)
@@ -374,5 +374,5 @@ jobs:
           gh release create "v$VERSION" $files SHA256SUMS \
             --verify-tag \
             --prerelease \
-            --title "openOMSI $VERSION" \
+            --title "openBus $VERSION" \
             --notes-file ../notes.md

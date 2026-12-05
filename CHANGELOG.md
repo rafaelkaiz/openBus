@@ -2,7 +2,10 @@
 
 Releases are started by hand from `main` as the beta `MAJOR.MINOR.PATCH`, and tested betas are
 promoted to stable releases (see [docs/VERSIONING.md](docs/VERSIONING.md)); the downloads are on the
-[Releases](https://github.com/openOMSI-org/openOMSI/releases) page.
+[Releases](https://github.com/rafaelkaiz/openBus/releases) page.
+
+openBus is a fork of [openOMSI](https://github.com/openOMSI-org/openOMSI) 0.3.33; the entries up to
+that version are the openOMSI project's.
 
 ## Unreleased
 
@@ -105,7 +108,7 @@ traced back to the changes that caused them and fixed.
 - With a wheel or joystick plugged in (Windows), the game no longer looks for controllers
   every 300 ms: it waits longer and longer while nothing changes, and looks again as soon as
   something is plugged in or out. No more regular small hitches.
-- openOMSI starts again on older processors without POPCNT ("this app can't run on your PC",
+- openBus starts again on older processors without POPCNT ("this app can't run on your PC",
   0xC000001D) ([#2484](https://github.com/openOMSI-org/openOMSI/issues/2484)).
 
 ### Graphics
@@ -159,7 +162,7 @@ traced back to the changes that caused them and fixed.
   leaves (or installs) the previous channel's result ([#2623](https://github.com/openOMSI-org/openOMSI/pull/2623)).
 - iPhone and iPad: a first start welcomes the player, shows how to copy OMSI 2 onto the
   device, finds the copy by itself and says to turn the phone and drive; the welcome page
-  shows the openOMSI logo ([#2500](https://github.com/openOMSI-org/openOMSI/pull/2500)).
+  shows the openBus logo ([#2500](https://github.com/openOMSI-org/openOMSI/pull/2500)).
 - If the launcher crashes, its log now says where, so a report can be traced ([#2574](https://github.com/openOMSI-org/openOMSI/issues/2574)).
 - When the graphics driver resets the card and the game restarts with lower graphics, the
   game now says so instead of quietly looking worse.
@@ -212,17 +215,17 @@ traced back to the changes that caused them and fixed.
 ### Credits
 
 The release workflow, launcher channels, review template and CodeQL changes were
-authored by **Thibaut (@thibautgnt)**. The original openOMSI codebase was created
+authored by **Thibaut (@thibautgnt)**. The original openBus codebase was created
 by **usonskyyyy**. The official organization is
-[openOMSI.org (`openOMSI-org`)](https://github.com/openOMSI-org).
+[openBus.org (`openBus-org`)](https://github.com/rafaelkaiz).
 
 ## 0.2.48 - 2026-10-13
 
 Additional security hardening and verification for mods, maps and online sessions (thanks to @thibautgnt); the details are in the list below. **Online play needs 0.2.48 on every computer** (the session protocol moves from 6 to 7; 0.2.47 was not released; an older game is refused cleanly when it joins), and a dedicated server's `admin_password` needs at least 8 characters.
 
 ### New
-- **Model test** in the launcher, for modders: a bus is loaded exactly as for a drive, without a window, and every warning and error of its `.bus`, model, meshes, scripts, constfiles and paint schemes is listed, with the textures that are not there; the running game's warnings show live beside it (`openomsi --check-vehicle`) ([#2524](https://github.com/openOMSI-org/openOMSI/pull/2524), by @icacar98-dot).
-- **The navigator and the city map show the land under the roads** on a map that brings a package (`Maps/<Map>/openomsi-realmap`): water, parks and woods, rivers, rail and borders, in a dark or a light look; two new settings (Navigator surface, Light navigator). See docs/MAP_PACKAGE.md ([#2529](https://github.com/openOMSI-org/openOMSI/pull/2529), by @lmonteirotech).
+- **Model test** in the launcher, for modders: a bus is loaded exactly as for a drive, without a window, and every warning and error of its `.bus`, model, meshes, scripts, constfiles and paint schemes is listed, with the textures that are not there; the running game's warnings show live beside it (`openbus --check-vehicle`) ([#2524](https://github.com/openOMSI-org/openOMSI/pull/2524), by @icacar98-dot).
+- **The navigator and the city map show the land under the roads** on a map that brings a package (`Maps/<Map>/openbus-realmap`): water, parks and woods, rivers, rail and borders, in a dark or a light look; two new settings (Navigator surface, Light navigator). See docs/MAP_PACKAGE.md ([#2529](https://github.com/openOMSI-org/openOMSI/pull/2529), by @lmonteirotech).
 - **The launcher grows with its window** on a big or wide screen, and has a **Launcher size** setting; **Launcher layout: Classic** brings back the Drive page in steps (Bus, Day & weather, Map & duty); the bus preview can be looked at from the **passenger's and the driver's seat**; the launcher asks less of a weaker computer and rests while you drive ([#2493](https://github.com/openOMSI-org/openOMSI/pull/2493), by @thibautgnt; it supersedes #1631).
 
 ### Fixes
@@ -370,7 +373,7 @@ Additional security hardening and verification for mods, maps and online session
 
 ### Fixes
 - **Nothing that goes with a moving vehicle shakes any more**: the mirrors, the bus's lamps and their glow, the passengers in every bus, the coins on the change tray, the highlighted switch, AI cars beside the bus and the view on foot aboard a bus are drawn where the bus is drawn ([#2439](https://github.com/openOMSI-org/openOMSI/pull/2439), by @thibautgnt).
-- **Key bindings and game controllers are kept across updates** and new install folders: they live in `~/.openomsi/Inputs` now, and the first start brings over those an earlier version saved beside the program ([#2443](https://github.com/openOMSI-org/openOMSI/pull/2443), by @thibautgnt).
+- **Key bindings and game controllers are kept across updates** and new install folders: they live in `~/.openbus/Inputs` now, and the first start brings over those an earlier version saved beside the program ([#2443](https://github.com/openOMSI-org/openOMSI/pull/2443), by @thibautgnt).
 - **An add-on's `Maps` folder next to the original `maps`** on a case-sensitive file system no longer hides the stock maps ([#2450](https://github.com/openOMSI-org/openOMSI/issues/2450), [#2451](https://github.com/openOMSI-org/openOMSI/pull/2451), by @Bluscream).
 - **Passengers' legs stay under them when they turn**: the body turned to a new heading at once over feet that stayed put, the legs ran diagonally and the person seemed to slide.
 - **Passengers no longer pop onto their seats**: the jump from the aisle onto the seat (as Omsi.exe places them) is drawn as a short glide while they sit down, and a foot no longer leaps up a step as the body climbs into the bus.
@@ -488,11 +491,11 @@ Additional security hardening and verification for mods, maps and online session
 (0.2.35 was not released: its changes come with this version.)
 
 ### New
-- **A new desktop launcher** (on Windows, macOS and Linux; on phones the same page in the app): the duty on one page - the map with its picture, the bus turning in a preview the game itself draws (drag to turn, wheel to zoom, sharp while it moves), paint, fleet number and depot, line, tour and trips with the route and its stops on the city map, time, date, season, weather and traffic - and Multiplayer, the driver's profile and runs, Mods, Settings, Controls, the running games and Setup. Calm graphite surfaces without outlines, one amber accent, Material Symbols icons, English unless another language is chosen. It stays open while a game runs and knows when a game has ended. Built on the organisation's fork of Tauri 2 ([tauri-openomsi](https://github.com/openOMSI-org/tauri-openomsi)). A plain start of openOMSI opens it; it needs WebView2 on Windows (part of Windows 10 and 11) and WebKitGTK 4.1 on Linux (`libwebkit2gtk-4.1-0`), and where it cannot start the game's own launcher opens instead.
+- **A new desktop launcher** (on Windows, macOS and Linux; on phones the same page in the app): the duty on one page - the map with its picture, the bus turning in a preview the game itself draws (drag to turn, wheel to zoom, sharp while it moves), paint, fleet number and depot, line, tour and trips with the route and its stops on the city map, time, date, season, weather and traffic - and Multiplayer, the driver's profile and runs, Mods, Settings, Controls, the running games and Setup. Calm graphite surfaces without outlines, one amber accent, Material Symbols icons, English unless another language is chosen. It stays open while a game runs and knows when a game has ended. Built on the organisation's fork of Tauri 2 ([tauri-openomsi](https://github.com/openOMSI-org/tauri-openomsi)). A plain start of openBus opens it; it needs WebView2 on Windows (part of Windows 10 and 11) and WebKitGTK 4.1 on Linux (`libwebkit2gtk-4.1-0`), and where it cannot start the game's own launcher opens instead.
 - **A launcher made for phones**: a rail of icons, the bus with the destination sign and Start, the duty as a list whose rows open full-screen pickers (maps as pictures, buses, lines, tours, trips beside the route map, time and date by steps, weather). On Android the game's own launcher is no longer made under it, so the app starts faster.
-- **openOMSI for iPhone, iPad and Mac** (built from the source with Xcode, see docs/APPLE.md): the game on iOS with touch controls inside the safe area, and a SwiftUI launcher in the same design.
+- **openBus for iPhone, iPad and Mac** (built from the source with Xcode, see docs/APPLE.md): the game on iOS with touch controls inside the safe area, and a SwiftUI launcher in the same design.
 - **Inter instead of Roboto** everywhere: the game's interface, pause menu, navigator, chat, photo mode, the html pages and the destination signs' fallback text.
-- **A new loading screen**: the openOMSI logo large in the middle, the map's name under it, a striped bar along the bottom with tips on the left and how far on the right. The bar moves evenly along the time the last loads of the map took and the screen fades over the first pictures. The window opens dark, not blue.
+- **A new loading screen**: the openBus logo large in the middle, the map's name under it, a striped bar along the bottom with tips on the left and how far on the right. The bar moves evenly along the time the last loads of the map took and the screen fades over the first pictures. The window opens dark, not blue.
 - **Notifications as cards** in the launcher's look, with an icon in their kind's colour; the notes in the top left corner are gone: what the driver has to do (engine, gearbox, parking brake, air, stop brake, doors, change, a passenger's wish) comes as a to-do card.
 - **Pause menu, navigator, city map and timetable window (Insert) redesigned** in the launcher's look: the pause menu with its sidebar, Material icons and a summary card; the navigator and city map with rounded corners and no dark halos; the timetable with the line on an amber sign and the stops as a table.
 - **Weather in the interface's language**: the presets are named as their file names them in that language, else in English with a translation, instead of in German everywhere.
@@ -552,7 +555,7 @@ Additional security hardening and verification for mods, maps and online session
 ## 0.2.31 - 2026-10-11
 
 ### New
-- **openOMSI heals a broken start by itself.** A release that crashes or hangs before the launcher's window used to strand everyone - the updater lives in the launcher, so a launcher that never opened never updated (0.2.28 on Windows had to be downloaded again by hand). Now the program's very first act is a small watcher without a window; if the launcher crashes, ends on an error or has not drawn its first frames after two minutes, it is healed on its own: a newer release is installed (its program must start before it replaces anything), else the version before the last update - kept until the new one has started well - is put back, else it starts once more in safe mode (basic graphics, no plugins), else a message says what to do. Each step is said in a message box in the game's language. A version that failed is never installed again on that computer, and the project can list a broken release (`release/health.json`) so that it is replaced at the next start even when it starts. A crash in the middle of a drive changes nothing. `OMSI_NO_GUARD=1` switches it off (see the user guide, "When a version does not start").
+- **openBus heals a broken start by itself.** A release that crashes or hangs before the launcher's window used to strand everyone - the updater lives in the launcher, so a launcher that never opened never updated (0.2.28 on Windows had to be downloaded again by hand). Now the program's very first act is a small watcher without a window; if the launcher crashes, ends on an error or has not drawn its first frames after two minutes, it is healed on its own: a newer release is installed (its program must start before it replaces anything), else the version before the last update - kept until the new one has started well - is put back, else it starts once more in safe mode (basic graphics, no plugins), else a message says what to do. Each step is said in a message box in the game's language. A version that failed is never installed again on that computer, and the project can list a broken release (`release/health.json`) so that it is replaced at the next start even when it starts. A crash in the middle of a drive changes nothing. `OMSI_NO_GUARD=1` switches it off (see the user guide, "When a version does not start").
 - **Mirror panels every frame**: a switch in Settings → Graphics (off by default) draws the mirror panels in the cab (Ctrl+M) every frame, as ETS2 draws its screen mirrors, so the street no longer jerks past in them ([#2209](https://github.com/openOMSI-org/openOMSI/pull/2209), by @m3rlinek01).
 
 ### Changes
@@ -647,7 +650,7 @@ Additional security hardening and verification for mods, maps and online session
   - The weather: rain by how hard it falls and what it falls on, drips after it, snow and blizzards, wind in leaves, conifers, bare branches and wires, thunder over a warm shower (none in a snowfall).
   - The life of the town: sirens, aircraft, doors, the bin lorry, lawnmowers, and fireworks from five to twelve on New Year's Eve.
   - Churches, schools, shops, stations, farms and other places the map's authors marked as such, each at its own hours. OMSI 2's own sound objects keep their sounds.
-  - The recordings (about 300 MB, all CC0, CC BY or CC BY-SA, credited in their `CREDITS.md`) are downloaded once by themselves the first time the launcher or the game starts with the ambience on, into `~/.openomsi/ambience`. They play from the next drive on. Not on Android yet.
+  - The recordings (about 300 MB, all CC0, CC BY or CC BY-SA, credited in their `CREDITS.md`) are downloaded once by themselves the first time the launcher or the game starts with the ambience on, into `~/.openbus/ambience`. They play from the next drive on. Not on Android yet.
 - **The Mods page shows what each mod holds.** The arrow on a mod's row opens its contents folder by folder (Vehicles, Fonts, Texture, ...), and the row lists how many items each folder has.
 
 ### Fixes
@@ -697,7 +700,7 @@ Additional security hardening and verification for mods, maps and online session
   - Enhanced hid this under its own snow cover.
 - **Destination displays no longer show every variant at once.**
   - Some buses stack several versions of a sign (other fonts or letter styles) as separate meshes and switch them by a variable they never declare.
-  - Omsi.exe creates such a variable at 0 when it reads the model, so only the variant for 0 shows. openOMSI used to leave all of them visible, faded over the correct one.
+  - Omsi.exe creates such a variable at 0 when it reads the model, so only the variant for 0 shows. openBus used to leave all of them visible, faded over the correct one.
   - Undeclared `[visible]` and `[alphascale]` variables now read 0 on vehicles and scenery objects, and `Colorscheme` is always available to a vehicle's model.
 - **AI cars no longer back up at junctions made of very short road pieces** ([#2041](https://github.com/openOMSI-org/openOMSI/pull/2041), by @SpicySpaceman). Two short paths linked both ways could send a car back onto the one it had just left. The cars now never choose that return. Seen on TH_Wald and Hamburg109.
 
@@ -728,12 +731,12 @@ Additional security hardening and verification for mods, maps and online session
 - **Objects placed along a spline** stand where the map puts them, without gaps or overlaps where a row crosses into the next tile ([#2032](https://github.com/openOMSI-org/openOMSI/pull/2032), by @KYChung1287). This covers bridge piers, street lamps, catenary masts, fences and road markings.
 - **Scenery shows its own textures** ([#2006](https://github.com/openOMSI-org/openOMSI/pull/2006), by @KYChung1287). A texture missing from an object's folders is no longer borrowed from another folder (a gantry wearing the pack's stock sign, a plate wearing asphalt). Fully opaque sign pictures no longer fade into the background.
 - **Steam overlay** opens with Shift+Tab, because Steam now starts before the graphics and the window ([#2001](https://github.com/openOMSI-org/openOMSI/pull/2001), by @shamough1792).
-- **The French menu title** is plain "openOMSI" ([#2024](https://github.com/openOMSI-org/openOMSI/pull/2024), by @Showtc).
+- **The French menu title** is plain "openBus" ([#2024](https://github.com/openOMSI-org/openOMSI/pull/2024), by @Showtc).
 
 ## 0.2.23 - 2026-10-09
 
 ### Changes
-- **The previous launcher is back.** The launcher rebuilt in 0.2.22 is withdrawn; openOMSI opens the launcher of 0.2.21 again, with every page, the phone layout and the settings as they were (the ambience's switch and volume stay under Settings → Sound).
+- **The previous launcher is back.** The launcher rebuilt in 0.2.22 is withdrawn; openBus opens the launcher of 0.2.21 again, with every page, the phone layout and the settings as they were (the ambience's switch and volume stay under Settings → Sound).
 - **The Mods page of 0.2.22 lives on in it.** It still lists every installed mod and every item found in the content folder, with its kind, size and install date. You can search, filter by buses, maps, archives, other and switched-off mods, switch each mod off and on, and delete it after a confirmation. The list follows installs as they finish.
 
 ### Fixes
@@ -751,7 +754,7 @@ Additional security hardening and verification for mods, maps and online session
   - **Lua API.** One API registry serves every plugin language, with 271 functions and 59 events: the bus, the AI traffic and the people; the duty, the timetable and the map; time, weather, camera, input and sound; the game and the LAN.
   - **Plugin panels.** Panels get checkboxes, sliders, text fields, tabs, charts, tables, pictures and dragging.
   - **WebAssembly plugins.** They run sandboxed, with fuel and memory limits.
-  - **Compiled `.oop` plugins.** They are encrypted, signed and sandboxed, and are made with the new [openOMSI Development Tools](https://github.com/openOMSI-org/openOMSI-Development-Tools) (the plugin workbench with the API documentation and the compiler, for Windows, Linux and macOS).
+  - **Compiled `.oop` plugins.** They are encrypted, signed and sandboxed, and are made with the new [openBus Development Tools](https://github.com/openOMSI-org/openOMSI-Development-Tools) (the plugin workbench with the API documentation and the compiler, for Windows, Linux and macOS).
   - **Docs.** The plugin docs cover every API group, with three complete example plugins.
 - **AI traffic jams far less.**
   - No car drives into a junction it cannot leave.
@@ -781,7 +784,7 @@ Additional security hardening and verification for mods, maps and online session
   - The scenery scripts find their emitters' objects in one pass.
 - **The launcher**: a bus's 3D preview is no longer left out for good when the launcher was closed while the preview loaded.
 - **Apple M4**: the scene shaders build again, so 4x MSAA, the snowfall, the lamps in the fog and the street lamps' shadows are back.
-- **Links**: the project moved to [github.com/openOMSI-org](https://github.com/openOMSI-org/openOMSI) and [openomsi.org](https://openomsi.org/).
+- **Links**: the project moved to [github.com/openBus-org](https://github.com/rafaelkaiz/openBus) and [openbus.org](https://rafaelkaiz.github.io/openBus/).
 
 ## 0.2.21 - 2026-10-08
 
@@ -844,7 +847,7 @@ Additional security hardening and verification for mods, maps and online session
 - **"DXT/BC textures stay compressed on the GPU"** can be switched off for drivers that draw compressed textures wrongly (the textures then take about twice the video memory) [#1873](https://github.com/openOMSI-Project/openOMSI/pull/1873).
 - **Searchable vehicle lists**, and placing, swapping or reloading a vehicle loads it in the background instead of freezing the game (1.4 s less on an articulated bus) [#1867](https://github.com/openOMSI-Project/openOMSI/pull/1867).
 - **Support package** (Setup → Export diagnostics): a ZIP for a bug report with the versions, the graphics card and driver, the graphics settings, the controllers and the last map and bus - no folders, names, chat, LAN codes or addresses. It stays on your computer and its folder opens, so you can look inside before attaching it [#1870](https://github.com/openOMSI-Project/openOMSI/pull/1870).
-- Mods: `[matl_glow] <texture> <value>` lets a script make a material glare (an openOMSI extension; stock content is unchanged) [#1853](https://github.com/openOMSI-Project/openOMSI/pull/1853).
+- Mods: `[matl_glow] <texture> <value>` lets a script make a material glare (an openBus extension; stock content is unchanged) [#1853](https://github.com/openOMSI-Project/openOMSI/pull/1853).
 - Performance captures: an `OMSI_PROFILE` run now logs the frame-time percentiles, `OMSI_PROFILE_JSON=<file>` saves them, and `scripts/compare-performance.py` compares two runs [#1869](https://github.com/openOMSI-Project/openOMSI/pull/1869).
 
 ### Fixes
@@ -929,7 +932,7 @@ ground up so that it stays easy to change.
   subsystem; every `OMSI_*` switch is listed in `docs/DEBUG_FLAGS.md` and read through one
   registry. No function is longer than 500 lines any more (there were ten), and a check on
   every pull request keeps files and functions from growing past their size again.
-- openOMSI now builds on [wgpu-openomsi](https://github.com/openOMSI-Project/wgpu-openomsi),
+- openBus now builds on [wgpu-openomsi](https://github.com/openOMSI-Project/wgpu-openomsi),
   the project's fork of wgpu 29.0.4 with the graphics fixes above (and a video-memory query,
   which the log now shows).
 - `docs/ARCHITECTURE.md` describes the architecture; its history moved to `docs/HISTORY.md`.
@@ -1100,7 +1103,7 @@ A release about light and weather: the Enhanced and Enhanced+ pictures worked ou
 - VR: the head's pitch is applied [#1373](https://github.com/openOMSI-Project/openOMSI/pull/1373).
 - Launcher: the roadbook keeps a picked trip when the start follows the real time [#1460](https://github.com/openOMSI-Project/openOMSI/pull/1460); the tour list filters by route or stop, starts at the trip found and hides ended tours [#1461](https://github.com/openOMSI-Project/openOMSI/pull/1461); a shared `HOFs` folder serves every vehicle, listed in the depot too [#1491](https://github.com/openOMSI-Project/openOMSI/pull/1491); the map zooms smoothly on big maps [#1139](https://github.com/openOMSI-Project/openOMSI/pull/1139).
 - Multiplayer: joining players get the map's ground textures [#1485](https://github.com/openOMSI-Project/openOMSI/pull/1485); the launcher downloads a server's map and buses before joining, and only changed files update by themselves [#1486](https://github.com/openOMSI-Project/openOMSI/pull/1486); controls for mod transfers [#1432](https://github.com/openOMSI-Project/openOMSI/pull/1432); a game the server sends or turns away ends and says why, while a refused reconnect plays on [#1429](https://github.com/openOMSI-Project/openOMSI/pull/1429); traffic light cycles no longer stall on simultaneous inactive events [#1398](https://github.com/openOMSI-Project/openOMSI/pull/1398) and stay under the host's clock [#1399](https://github.com/openOMSI-Project/openOMSI/pull/1399); a host's natural weather or weather cycle reaches the clients.
-- Lua plugins: crash, pedestrian and skipped-stops events, trip, stop and vehicle details in `omsi.info()` [#1447](https://github.com/openOMSI-Project/openOMSI/pull/1447); `omsi.send` sends UDP messages (up to 8 KB) to other programs on this computer [#1448](https://github.com/openOMSI-Project/openOMSI/pull/1448); `.opl` plugins read the game's values through `openomsi_*` variables [#1361](https://github.com/openOMSI-Project/openOMSI/pull/1361).
+- Lua plugins: crash, pedestrian and skipped-stops events, trip, stop and vehicle details in `omsi.info()` [#1447](https://github.com/openOMSI-Project/openOMSI/pull/1447); `omsi.send` sends UDP messages (up to 8 KB) to other programs on this computer [#1448](https://github.com/openOMSI-Project/openOMSI/pull/1448); `.opl` plugins read the game's values through `openbus_*` variables [#1361](https://github.com/openOMSI-Project/openOMSI/pull/1361).
 - Graphics: trees' pictures are no longer repeated and have no line along their top [#1480](https://github.com/openOMSI-Project/openOMSI/pull/1480); no invisible road walls from thin triangles [#1454](https://github.com/openOMSI-Project/openOMSI/pull/1454); the high cloud layer's noise no longer jitters [#1357](https://github.com/openOMSI-Project/openOMSI/pull/1357); transparent terrain costs less [#1426](https://github.com/openOMSI-Project/openOMSI/pull/1426); MSAA depth prepass for mixed-material views on Apple GPUs [#1465](https://github.com/openOMSI-Project/openOMSI/pull/1465); lamps light the walls next to them softer and a doubled maplight counts once [#1372](https://github.com/openOMSI-Project/openOMSI/pull/1372); OpenGL no longer deadlocks prefetching vehicles [#1416](https://github.com/openOMSI-Project/openOMSI/pull/1416).
 - Performance: a new pose rescans only the instances drawing reshaped meshes [#1466](https://github.com/openOMSI-Project/openOMSI/pull/1466); draws of materials that look alike are batched together [#1456](https://github.com/openOMSI-Project/openOMSI/pull/1456).
 - Translations: Traditional Chinese expanded [#1445](https://github.com/openOMSI-Project/openOMSI/pull/1445).
@@ -1159,7 +1162,7 @@ A release about light and weather: the Enhanced and Enhanced+ pictures worked ou
 - Multiplayer: every variable of the other players' buses (floats and strings: gearbox, displays, IBIS, ticket printer, plugin values) is synced, so their buses look and behave as they do for their drivers.
 - Updates during a session: the game looks for a new version, downloads it in the background and says so over the navigator; it is installed when the session ends. The cards can be switched off (Settings → General → "Tell me about a new version during a session").
 - The launcher looks for updates again every 30 minutes while it is open and after a game ends, not only when it starts.
-- "Playing now": the website and the README show how many people play openOMSI right now. The game sends only a random per-session id, its version and the kind of system; switch it off under Settings → General.
+- "Playing now": the website and the README show how many people play openBus right now. The game sends only a random per-session id, its version and the kind of system; switch it off under Settings → General.
 
 ### Fixes
 - Updates no longer fail with "Timeout" on a slow or unsteady connection: requests are tried again, a broken download goes on where it stopped, and github.com is asked when the GitHub API does not answer.
@@ -1332,7 +1335,7 @@ Bug Fixes & Improvements
 - Scroll bars of the game menu's drop-downs and of a line's stop list can be dragged. [#794](https://github.com/openOMSI-Project/openOMSI/issues/794)
 - Names macOS stores decomposed (the weather "Eiseskälte") show their accented letters.
 - A bus whose `[boundingbox]` has a negative size no longer stops the game. [#986](https://github.com/openOMSI-Project/openOMSI/issues/986)
-- macOS: a fresh openOMSI.app in Applications keeps its content in `~/.openomsi/content` instead
+- macOS: a fresh openBus.app in Applications keeps its content in `~/.openbus/content` instead
   of creating OMSI's folders among the applications; content already installed there stays. [#1043](https://github.com/openOMSI-Project/openOMSI/issues/1043)
 
 ## 0.1.1196 - 2026-10-03
@@ -1894,7 +1897,7 @@ Bug Fixes & Improvements
 
 ### Project
 - Repository, updater, website, documentation and release links now use the project's new
-  `openOMSI-Project/openOMSI` home after the repository moved to the openOMSI-Project
+  `openBus-Project/openBus` home after the repository moved to the openBus-Project
   organization.
 
 ## 0.1.782 - 2026-10-01
@@ -2264,7 +2267,7 @@ Pull requests from the community: #455, #560, #563, #566, #570, #580, #583, #585
 - PBR maps (`_nn`, `_rr`, `_ao`, ...) work on map textures: roads, splines and scenery
   objects were drawn flat - only the textures loaded on the spot got their maps, not the
   ones a tile's preparation brought, which are nearly all of a map's. Maps put into the
-  same folder in the openOMSI content folder, beside a texture of the OMSI install, are
+  same folder in the openBus content folder, beside a texture of the OMSI install, are
   found too.
 
 ## 0.1.481 - 2026-10-01
@@ -2299,7 +2302,7 @@ Pull requests from the community: #455, #560, #563, #566, #570, #580, #583, #585
 
 ### Windows
 - The game and the dedicated server start on a PC without the Visual C++ Redistributable:
-  its runtime DLLs ship beside `openomsi.exe` ("The code execution cannot proceed because
+  its runtime DLLs ship beside `openbus.exe` ("The code execution cannot proceed because
   VCRUNTIME140_1.dll was not found").
 
 ## 0.1.471 - 2026-10-01
@@ -3031,7 +3034,7 @@ Everything since 0.1.146. Where OMSI 2 has the behaviour, it was taken from Omsi
 - Server admins: set any installed weather, switch the cycle on and off, clear jammed traffic.
 
 ### Multiplayer
-- The official server: type `openomsi` to join "openOMSI | Official Server"; it is first in
+- The official server: type `openbus` to join "openBus | Official Server"; it is first in
   the server list.
 - Any server address works: an IP, a host name, host:port or a link.
 - Parked cars are the same for everybody: a car that drove off at the host is gone for the
@@ -3376,7 +3379,7 @@ Everything since 0.1.146. Where OMSI 2 has the behaviour, it was taken from Omsi
 
 ### Diagnostics
 - Missing objects, splines and textures are reported by add-on in
-  `~/.openomsi/missing_content.txt`.
+  `~/.openbus/missing_content.txt`.
 - The game log records the system, launch settings, controls, views, pauses and regular runtime
   status so broken maps and sessions are easier to diagnose.
 
@@ -3452,7 +3455,7 @@ Everything since 0.1.146. Where OMSI 2 has the behaviour, it was taken from Omsi
 - Esc → More → *Set the clock...*: the clock one, five, fifteen or sixty minutes on or back,
   and on a duty *On time with the timetable* (early or late by six minutes: the clock is
   put where the bus is on time).
-- Discord shows "Playing openOMSI" with the bus, the map and the line (Rich Presence, over
+- Discord shows "Playing openBus" with the bus, the map and the line (Rich Presence, over
   Discord's local connection; `discord_app_id` in the settings, `discord_status=0` turns it
   off).
 - AI traffic no longer stands for minutes on a free road: a car crawling in a jam of its own
@@ -3499,7 +3502,7 @@ Everything since 0.1.146. Where OMSI 2 has the behaviour, it was taken from Omsi
 - Snow is matte: it no longer takes the rain's gloss and shines like plastic in the lights.
 - Modding: a mesh can be lit by up to 63 interior lamps (the extra numbers on the lines
   after the four of `[illumination_interior]`; OMSI 2 reads the first four), PBR maps up to
-  4096 px, and 32 lights per 25 m of the world instead of 16. What openOMSI allows beyond
+  4096 px, and 32 lights per 25 m of the world instead of 16. What openBus allows beyond
   OMSI 2 is written down in docs/MODDING.md and on the site.
 - Door keys: Shift+1, Shift+2 ... are the bus's doors front to back, found from the model
   (where each door leaf sits along the bus and which leaves each door trigger moves). The
@@ -3517,7 +3520,7 @@ Everything since 0.1.146. Where OMSI 2 has the behaviour, it was taken from Omsi
   nothing under it at all. A teleport to a place with a height lands on that level.
 - A map that uses objects or splines that are not installed says so when it loads (how
   many, and the add-on folders they come from), and every missing object, spline and
-  texture is listed by add-on in `~/.openomsi/missing_content.txt` (written again when the
+  texture is listed by add-on in `~/.openbus/missing_content.txt` (written again when the
   game ends, with the tiles loaded on the way). Holes, bare roads and white objects of such a
   map are a missing download, not a fault of the game - now one can tell.
 - The game's log records the whole session: the system (OS, processor, memory), the command
@@ -3563,7 +3566,7 @@ Everything since 0.1.146. Where OMSI 2 has the behaviour, it was taken from Omsi
   quality presets are under Performance.
 - The bus radio also plays the stations of OMSI's radio plugins (SuperRadio's `.opl` and
   its lists under `plugins`): every stream address found there is a station, after the
-  ones of `~/.openomsi/radio.cfg`.
+  ones of `~/.openbus/radio.cfg`.
 - Controls → Game controllers: a button pressed on the wheel lights its line in the list for
   a few seconds, and the status line says which button it is and what it does - press it and
   give it an action right there.
@@ -3764,7 +3767,7 @@ Everything since 0.1.146. Where OMSI 2 has the behaviour, it was taken from Omsi
 - With a steering wheel the arrow keys look around again, as in OMSI (a G29's buttons set to
   the arrow keys turned the view there; here they steered).
 - Mirrors can be turned: Ctrl+Alt+arrows in the cab turn the mirror you look at, kept per bus
-  in `~/.openomsi/mirrors.cfg`.
+  in `~/.openbus/mirrors.cfg`.
 
 ### Passengers
 - The aXYZ man in the grey jacket no longer looks as if his neck were broken: a head turns
@@ -3858,7 +3861,7 @@ Everything since 0.1.146. Where OMSI 2 has the behaviour, it was taken from Omsi
 - The host answers joining players while it loads its world, and a joining game stays in
   the session while its own map loads.
 - A joining game with everything the host uses installed no longer needs 3 GB of free disk.
-- Mods installed into openOMSI's content folder inside the OMSI 2 folder are passed on to
+- Mods installed into openBus's content folder inside the OMSI 2 folder are passed on to
   joining players (they were taken for OMSI's own files).
 - A player's info (bus, destination, display texts) always fits one datagram: long paths and
   texts made it too big to arrive, and the others never saw which bus the player drove.
@@ -3924,8 +3927,8 @@ Everything since 0.1.146. Where OMSI 2 has the behaviour, it was taken from Omsi
 - Phones: the launcher is drawn at least at the system's text size, the settings stand in one
   column, a finger on a list at its end scrolls the page on, page titles no longer run under
   the tabs.
-- The OMSI 2 folder is found when openOMSI was unpacked into it (openOMSI keeps its own content
-  in an `openOMSI` folder there), when the path is pasted with quotes, or when `Omsi.exe` or a
+- The OMSI 2 folder is found when openBus was unpacked into it (openBus keeps its own content
+  in an `openBus` folder there), when the path is pasted with quotes, or when `Omsi.exe` or a
   folder inside the game is chosen; a folder that is not a complete OMSI 2 is reported with
   what it lacks.
 - Timetable: changes stay while you move between lines and are saved together (*Save all*);
@@ -4004,7 +4007,7 @@ Everything since 0.1.146. Where OMSI 2 has the behaviour, it was taken from Omsi
 
 ### Fixes
 - Android: vibration of the on-screen buttons works (the calls never reached the app).
-- Android: `openOMSI/env.txt` takes the `OMSI_*` switches a computer takes from its
+- Android: `openBus/env.txt` takes the `OMSI_*` switches a computer takes from its
   environment (for looking into problems).
 
 ## 0.1.6 - 2026-09-27
@@ -4032,6 +4035,6 @@ Everything since 0.1.146. Where OMSI 2 has the behaviour, it was taken from Omsi
 - Website and repository improvements and fixes.
 
 ## 0.1.0 - 2026-09-27
-- First public release as openOMSI: a from-scratch recreation of OMSI 2 in Rust that runs
+- First public release as openBus: a from-scratch recreation of OMSI 2 in Rust that runs
   every map and mod (an original OMSI 2 is needed). Builds for Windows, macOS and Linux and
   a dedicated server, released automatically on every push.

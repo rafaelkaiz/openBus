@@ -296,7 +296,7 @@ struct ControlsPage: View {
                     }
                 }
                 Card("Key bindings") {
-                    Notice(text: String(localized: "The keys of the game are OMSI's Inputs/keyboard.cfg: the openOMSI launcher of Windows and Linux sets them on its Controls page, which reads and writes the same file."))
+                    Notice(text: String(localized: "The keys of the game are OMSI's Inputs/keyboard.cfg: the openBus launcher of Windows and Linux sets them on its Controls page, which reads and writes the same file."))
                     SettingSelect(label: "Driving keys", key: "drive_keys", options: [("omsi", "Custom controls"), ("simple", "W A S D + arrows"), ("wasd", "W A S D only"), ("arrows", "Arrow keys only")])
                 }
             } right: {
@@ -517,13 +517,13 @@ struct SetupPage: View {
     @State private var root = ""
 
     var body: some View {
-        PageScroll("Setup", subtitle: "openOMSI plays the content of an OMSI 2 installation: the original game must be installed (Steam or another copy).", maxWidth: 900) {
+        PageScroll("Setup", subtitle: "openBus plays the content of an OMSI 2 installation: the original game must be installed (Steam or another copy).", maxWidth: 900) {
             Card("Folders") {
                 if !store.snapshot.root_ok {
                     Notice(text: store.snapshot.root_problem.isEmpty ? String(localized: "The original OMSI 2 was not found.") : store.snapshot.root_problem, kind: .danger)
                 }
                 Field("OMSI 2 folder", help: Platform.isPhone
-                    ? String(localized: "Copy a complete OMSI 2 (the folder with Omsi.exe, maps and Vehicles) into openOMSI in the Files app (On My iPhone / iPad), or from a Mac's Finder over a cable, and choose it here. A copy on iCloud Drive or a USB drive can be chosen as well.")
+                    ? String(localized: "Copy a complete OMSI 2 (the folder with Omsi.exe, maps and Vehicles) into openBus in the Files app (On My iPhone / iPad), or from a Mac's Finder over a cable, and choose it here. A copy on iCloud Drive or a USB drive can be chosen as well.")
                     : String(localized: "The OMSI 2 folder is the one with maps and Vehicles in it (any complete installation).")) {
                     HStack(spacing: 8) {
                         InputField(prompt: "/path/to/OMSI 2", text: $root) { store.act("root", ["path": root]) }

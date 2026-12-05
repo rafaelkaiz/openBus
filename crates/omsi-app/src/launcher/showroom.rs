@@ -741,7 +741,7 @@ mod guard_tests {
 
     #[test]
     fn old_preview_failures_do_not_block_a_new_version() {
-        let dir = std::env::temp_dir().join(format!("openomsi-preview-old-failures-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openbus-preview-old-failures-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let bus = "Vehicles/test/bus.bus";
@@ -758,7 +758,7 @@ mod guard_tests {
 
     #[test]
     fn unfinished_preview_is_still_blocked_in_the_same_version() {
-        let dir = std::env::temp_dir().join(format!("openomsi-preview-current-failure-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openbus-preview-current-failure-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let bus = "Vehicles/test/bus.bus";

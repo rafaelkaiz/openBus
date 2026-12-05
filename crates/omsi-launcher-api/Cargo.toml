@@ -11,7 +11,7 @@ serde_json.workspace = true
 omsi-launcher-core = { path = "../omsi-launcher-core" }
 omsi-cfg = { path = "../omsi-cfg" }
 omsi-timetable = { path = "../omsi-timetable" }
-# (the version the release was built as: OPENOMSI_VERSION, as the game's)
+# (the version the release was built as: OPENBUS_VERSION, as the game's)
 omsi-platform = { path = "../omsi-platform" }
 omsi-net = { path = "../omsi-net" }
 omsi-weather = { path = "../omsi-weather" }

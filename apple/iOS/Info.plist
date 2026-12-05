@@ -35,7 +35,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>openOMSI</string>
+	<string>openBus</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -43,7 +43,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>openOMSI</string>
+	<string>openBus</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -79,7 +79,7 @@
 		<key>UIColorName</key>
 		<string>LaunchBackground</string>
 	</dict>
-	<!-- the app's Documents in the Files app ("openOMSI"): the copy of OMSI 2, the mods,
+	<!-- the app's Documents in the Files app ("openBus"): the copy of OMSI 2, the mods,
 	     the screenshots -->
 	<key>UIFileSharingEnabled</key>
 	<true/>
@@ -132,10 +132,10 @@
 	</array>
 	<!-- LAN sessions: the other players on the same network -->
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>openOMSI finds and joins the multiplayer sessions of other players on your network.</string>
+	<string>openBus finds and joins the multiplayer sessions of other players on your network.</string>
 	<key>NSBonjourServices</key>
 	<array>
-		<string>_openomsi._udp</string>
+		<string>_openbus._udp</string>
 	</array>
 	<key>NSMotionUsageDescription</key>
 	<string>Tilt steering turns the bus's steering wheel with the device.</string>

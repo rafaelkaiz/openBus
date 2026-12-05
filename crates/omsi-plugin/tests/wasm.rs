@@ -104,7 +104,7 @@ fn modules_of_another_abi_or_without_one_are_refused() {
       (func (export "oop_alloc") (param i32) (result i32) (i32.const 0))
       (func (export "oop_free") (param i32 i32)))"#;
     let e = WasmPlugin::load("future", other.as_bytes()).err().expect("refused");
-    assert!(e.contains("ABI 2") && e.contains("update openOMSI"), "{e}");
+    assert!(e.contains("ABI 2") && e.contains("update openBus"), "{e}");
     let none = r#"(module (memory (export "memory") 1))"#;
     let e = WasmPlugin::load("plain", none.as_bytes()).err().expect("refused");
     assert!(e.contains("oop_abi"), "{e}");

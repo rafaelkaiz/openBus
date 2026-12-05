@@ -1,5 +1,5 @@
 //! A support package for a GitHub issue (Setup → Export diagnostics, or
-//! `openomsi --export-diagnostics <zip>`): a ZIP the player saves on this computer, looks
+//! `openbus --export-diagnostics <zip>`): a ZIP the player saves on this computer, looks
 //! into and attaches by hand. Nothing is sent anywhere.
 //!
 //! It is built from an allowlist, never from configuration dumps: the program, the system,
@@ -180,7 +180,7 @@ pub(crate) fn snapshot(
     value
 }
 
-/// Where a game started from the launcher keeps its snapshot (`~/.openomsi/support/<id>.json`).
+/// Where a game started from the launcher keeps its snapshot (`~/.openbus/support/<id>.json`).
 fn session_dir() -> PathBuf {
     omsi_launcher_lib::data_dir().join("support")
 }
@@ -217,7 +217,7 @@ pub(crate) fn record(app: &crate::App) {
 }
 
 fn summary(value: &Value) -> String {
-    format!("openOMSI support package (schema 1)\n\n{}\n\nLogs are privacy projections, not raw log copies. Null means unavailable.\nRoots and archives are aliases; no absolute paths or archive filenames are exported.\nSettings are allowlisted; no environment, command line, chat, player identity, LAN codes, addresses, configuration files or serial numbers are attached.\n", serde_json::to_string_pretty(value).unwrap_or_default())
+    format!("openBus support package (schema 1)\n\n{}\n\nLogs are privacy projections, not raw log copies. Null means unavailable.\nRoots and archives are aliases; no absolute paths or archive filenames are exported.\nSettings are allowlisted; no environment, command line, chat, player identity, LAN codes, addresses, configuration files or serial numbers are attached.\n", serde_json::to_string_pretty(value).unwrap_or_default())
 }
 
 fn archive(out: &Path, value: &Value, logs: &[(String, String)]) -> anyhow::Result<()> {

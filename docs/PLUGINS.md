@@ -1,6 +1,6 @@
 # Plugins
 
-openOMSI runs two kinds of plugins from the `plugins` folder of the game (and of every
+openBus runs two kinds of plugins from the `plugins` folder of the game (and of every
 content root):
 
 * **Lua plugins** (`.lua`) - a text file, no compiler, works the same on Windows, macOS,
@@ -9,7 +9,7 @@ content root):
   and the people, the weather and the clock, the camera, input, sound, panels of their own
   on the screen, storage, settings and the LAN session - about 270 functions and 60 events.
 * **Compiled plugins** (`.oop`) - a plugin built with the
-  [openOMSI Development Tools](https://github.com/openOMSI-org/openOMSI-Development-Tools):
+  [openBus Development Tools](https://github.com/openOMSI-org/openOMSI-Development-Tools):
   Lua, or Rust (and other languages) compiled to WebAssembly. One file for every platform,
   run in a sandbox with only the permissions it declares (see
   [below](#compiled-plugins-oop)).
@@ -99,7 +99,7 @@ for all of them:
   where it may happen.
 * **Units**: metres, map coordinates x east, y north, z up; headings in degrees clockwise
   from north; speeds km/h; times seconds (of the day since midnight for clock times).
-* **New functions come with new openOMSI versions.** `omsi.game.has("weather.set")` tells
+* **New functions come with new openBus versions.** `omsi.game.has("weather.set")` tells
   whether this game has one; the reference says since which version each exists.
 
 The parts of the API, with a taste of each (the [reference](#reference) has every
@@ -157,7 +157,7 @@ without building the table):
 
 `map`, `clock` (seconds since midnight), `day`, `year`, `view`, `paused`, `on_foot`,
 `multiplayer`, `traffic` (AI vehicles), `speed` (km/h), `delay` (s, late positive),
-`map_path` (the map's global.cfg), `version` (of openOMSI); with a bus also `tile_x`,
+`map_path` (the map's global.cfg), `version` (of openBus); with a bus also `tile_x`,
 `tile_y` (its tile, as global.cfg's `[map]` list numbers them), `tile_pos_x`, `tile_pos_y`
 (metres in that tile, x east, y north), `heading` (degrees, clockwise from north),
 `vehicle_manufacturer`, `vehicle_model`, `destination` (the terminus the bus shows),
@@ -313,7 +313,7 @@ F10 gives the panels the mouse; a click on the button sounds the horn. The whole
 [`docs/examples/plugins/trip_panel.lua`](examples/plugins/trip_panel.lua).
 
 `omsi.ui.version` is `2` (`1` before the controls below): test
-`if omsi.ui and omsi.ui.version >= 2` in a plugin that should also run in an older openOMSI.
+`if omsi.ui and omsi.ui.version >= 2` in a plugin that should also run in an older openBus.
 The panels are the plugin's own: one plugin cannot change or remove another's, and when the
 plugin stops, or is loaded again after a change of its file, its panels go (its
 notifications run their time). They show over the picture and the navigator and under the
@@ -369,7 +369,7 @@ Another element with an `id` and `clickable = true` (a whole row, say) is clicke
 button is. Texts are shown as they are: they are not translated into the game's language.
 
 Keys the game does not know are left alone and an element of an unknown `type` is left out,
-so a plugin written for a later openOMSI still shows its panels here. A key of the wrong
+so a plugin written for a later openBus still shows its panels here. A key of the wrong
 kind makes `set` return `false` and the reason. Limits, each plugin: 16 panels, 200
 elements in a panel (those in rows counted), 500 characters in a text, 64 in an id, rows 8
 deep, 512 values in a chart or cells in a table.
@@ -407,7 +407,7 @@ only to ports from 1024 up. It holds at most 256 MB of memory.
 
 ### Tips
 
-* Watch `game.log` (in `~/.openomsi/`) while you write a plugin: every `omsi.log` line and
+* Watch `game.log` (in `~/.openbus/`) while you write a plugin: every `omsi.log` line and
   every error is there.
 * `OMSI_WATCH_VARS=Velocity,throttle` logs changes of bus variables - useful to find the
   names a bus uses; the bus's `.osc` scripts list them all, `omsi.vars()` too.
@@ -743,7 +743,7 @@ declared to call the function (a plain `.lua` file has them all).
 | `omsi.game.action(name)` | boolean | A game action of keyboard.cfg's `[game]` (`sim_pause`, `view_set_map`, `view_toggle_informationdisplay`, `view_set_schedule`, ...), as its key does; `true` when the game knows it. *Permission: `world_write`.* | 0.2.22 |
 | `omsi.game.api()` | integer | The version of the plugin interface (`api_abi` of an `.oop`; raised only when something is taken away or changes). | 0.2.22 |
 | `omsi.game.fps()` | number or nil | Frames a second now. | 0.2.22 |
-| `omsi.game.has(name)` | boolean | Whether this game has an API function (`"weather.set"`): for a plugin that should also run in an older openOMSI. | 0.2.22 |
+| `omsi.game.has(name)` | boolean | Whether this game has an API function (`"weather.set"`): for a plugin that should also run in an older openBus. | 0.2.22 |
 | `omsi.game.menu_open()` | boolean | Whether the game menu is open. | 0.2.22 |
 | `omsi.game.notify(text, [kind], [seconds])` | boolean | A notification of the game's own (the cards the server's messages use): `kind` `"info"`, `"warning"` or `"alert"`. *Permission: `ui`.* | 0.2.22 |
 | `omsi.game.platform()` | string | The system the game runs on: `"windows"`, `"macos"`, `"linux"`, `"android"`. | 0.2.22 |
@@ -858,8 +858,8 @@ declared to call the function (a plain `.lua` file has them all).
 
 ## Compiled plugins (`.oop`)
 
-An `.oop` (openOMSI Plugin) is to a plugin what a DLL is to a program, but sandboxed: build
-output, not sources. `oopc build` of the [openOMSI Development
+An `.oop` (openBus Plugin) is to a plugin what a DLL is to a program, but sandboxed: build
+output, not sources. `oopc build` of the [openBus Development
 Tools](https://github.com/openOMSI-org/openOMSI-Development-Tools) makes one from a plugin
 project, and the game loads `plugins/<name>.oop` like the other plugins. Two kinds:
 
@@ -897,8 +897,8 @@ output, never the author's sources, which are not in the file.
 ## The telemetry file (for programs beside the game)
 
 A program that only wants to follow the player's bus - a fleet map, an in-vehicle
-terminal, a stream overlay - can read `~/.openomsi/telemetry.json` (on Windows
-`%USERPROFILE%\.openomsi\telemetry.json`) instead of being a plugin. The game writes it
+terminal, a stream overlay - can read `~/.openbus/telemetry.json` (on Windows
+`%USERPROFILE%\.openbus\telemetry.json`) instead of being a plugin. The game writes it
 **only while the file exists**: the program (or you) creates it once, empty, and the game
 fills it from then on; deleting it stops the writing. It stays on this computer.
 
@@ -916,7 +916,7 @@ buses on the road (`id`, `line`, `tour`, `trip`, `terminus`, `depart`, `next_sto
 ## OMSI plugins (`plugins/*.opl` + DLL)
 
 What OMSI does with plugins, and how
-openOMSI does the same (`crates/omsi-plugin`, driven from `crates/omsi-app/src/plugins.rs`).
+openBus does the same (`crates/omsi-plugin`, driven from `crates/omsi-app/src/plugins.rs`).
 
 ### The original
 
@@ -942,12 +942,12 @@ openOMSI does the same (`crates/omsi-plugin`, driven from `crates/omsi-app/src/p
   All `stdcall`; `index` is the position in the plugin's own list. Names the vehicle does
   not have are skipped.
 
-### openOMSI
+### openBus
 
 * `omsi_plugin::Plugins::load` reads the `plugins` folder of every content root (the
   first root's copy of an `.opl` wins) and loads each library:
   * **in-process** when the running program can load it (same system and architecture -
-    a plugin built for openOMSI, or a 32-bit DLL in a 32-bit Windows build);
+    a plugin built for openBus, or a 32-bit DLL in a 32-bit Windows build);
   * otherwise in **`omsi-plugin-host32.exe`**, `omsi-plugin-host` built for 32-bit Windows,
     which loads the DLL and answers over stdin/stdout (one round trip per frame). On
     Windows it runs directly; on macOS and Linux through Wine (`wine` on the `PATH`, or
@@ -972,10 +972,10 @@ openOMSI does the same (`crates/omsi-plugin`, driven from `crates/omsi-app/src/p
 * `PluginStart` gets a nil owner: there is no Delphi application object. Plugins that
   open their own windows do so without a parent.
 
-### Script textures (openOMSI only)
+### Script textures (openBus only)
 
 OMSI 2 gives plugins no way into the vehicle's `[scripttexture]`s; tools such as OmsiHook
-reach them in Omsi.exe's memory, which does not exist here. openOMSI adds one optional
+reach them in Omsi.exe's memory, which does not exist here. openBus adds one optional
 procedure and one `.opl` tag for it. OMSI skips both, so one DLL and `.opl` serve both
 games.
 
@@ -1036,7 +1036,7 @@ the host, which keeps the buffers on its side. A host from before this keeps wor
 every plugin without `AccessScriptTexture` (the textures are on the wire only for a library
 that has it).
 
-### Passengers' tickets (openOMSI only)
+### Passengers' tickets (openBus only)
 
 ```pascal
 procedure AccessTicketRequest(person: Cardinal; age: Single;

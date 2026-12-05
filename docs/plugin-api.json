@@ -1597,7 +1597,7 @@
       "name": "game.has",
       "group": "game",
       "since": "0.2.22",
-      "doc": "Whether this game has an API function (`\"weather.set\"`): for a plugin that should also run in an older openOMSI.",
+      "doc": "Whether this game has an API function (`\"weather.set\"`): for a plugin that should also run in an older openBus.",
       "params": [
         {
           "name": "name",

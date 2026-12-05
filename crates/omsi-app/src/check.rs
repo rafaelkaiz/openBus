@@ -1,4 +1,4 @@
-//! `openomsi --check-vehicle <file> [--root <folder>]`: a vehicle loaded exactly
+//! `openbus --check-vehicle <file> [--root <folder>]`: a vehicle loaded exactly
 //! as the game loads it - the .bus, its model, meshes, scripts and constfiles, the paint
 //! schemes - with every warning and error the loaders say caught instead of scrolled past
 //! in a terminal, and the model's textures looked for in the folders the game looks in.

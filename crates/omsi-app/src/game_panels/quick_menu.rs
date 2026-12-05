@@ -110,7 +110,7 @@ mod tests {
 
     #[test]
     fn a_tile_that_opens_a_list_opens_the_game_menu_under_it() {
-        let args = <crate::cli::Args as clap::Parser>::parse_from(["openomsi"]);
+        let args = <crate::cli::Args as clap::Parser>::parse_from(["openbus"]);
         let mut app = crate::assemble_app(args, Default::default());
         for tile in ["world", "duty", "stats"] {
             toggle(&mut app);
@@ -124,7 +124,7 @@ mod tests {
 
     #[test]
     fn a_tile_leaves_the_pause_as_it_was() {
-        let args = <crate::cli::Args as clap::Parser>::parse_from(["openomsi"]);
+        let args = <crate::cli::Args as clap::Parser>::parse_from(["openbus"]);
         let mut app = crate::assemble_app(args, Default::default());
         for (paused, stale) in [(true, false), (false, true)] {
             for tile in ["reset", "remove", "repair"] {

@@ -1,8 +1,8 @@
 # Building from source
 
 Releases (betas and stable releases) are on the
-[Releases](https://github.com/openOMSI-org/openOMSI/releases) page; build from source only to
-work on openOMSI itself.
+[Releases](https://github.com/rafaelkaiz/openBus/releases) page; build from source only to
+work on openBus itself.
 
 All scripts live in `scripts/`, run from any folder (paths with spaces are fine) and put the
 result into `dist/<platform>/`. That folder is also the game's **content folder** (mods go
@@ -28,28 +28,28 @@ there.
 
 | Platform | Command | Result |
 | --- | --- | --- |
-| macOS | `scripts/build-macos.sh` | `dist/macos/openOMSI.app` |
-| Windows | `scripts\build-windows.cmd` | `dist\windows\openomsi.exe`, `openomsi-launcher.exe` |
+| macOS | `scripts/build-macos.sh` | `dist/macos/openBus.app` |
+| Windows | `scripts\build-windows.cmd` | `dist\windows\openbus.exe`, `openbus-launcher.exe` |
 | Windows, from a Mac | `scripts/build-windows-cross.sh` (needs `brew install mingw-w64`) | `dist/windows/` |
-| Linux | `scripts/build-linux.sh` | `dist/linux/openomsi`, `openomsi-launcher`, `.desktop` file |
-| Android | `scripts/build-android.sh` | `dist/android/openOMSI-<version>.apk` |
+| Linux | `scripts/build-linux.sh` | `dist/linux/openbus`, `openbus-launcher`, `.desktop` file |
+| Android | `scripts/build-android.sh` | `dist/android/openBus-<version>.apk` |
 | Dedicated server | `scripts/build-server.sh [folder]` | `dist/server/` with `start.sh` |
 | 32-bit plugin host | `scripts/build-plugin-host.sh` | `dist/omsi-plugin-host32.exe` (see [PLUGINS.md](PLUGINS.md)) |
 
-Plain cargo works too: `cargo build --release -p omsi-app` builds `target/release/openomsi`.
+Plain cargo works too: `cargo build --release -p omsi-app` builds `target/release/openbus`.
 
 ## The programs
 
-* `openomsi` (`crates/omsi-app`) - the game. Started with no arguments it opens the desktop
-  launcher beside it, `openomsi-launcher-app` (`launcher/`, see its README), and says so
+* `openbus` (`crates/omsi-app`) - the game. Started with no arguments it opens the desktop
+  launcher beside it, `openbus-launcher-app` (`launcher/`, see its README), and says so
   where that is missing; with arguments it starts a session directly (see
   [USER_GUIDE.md](USER_GUIDE.md)); with `--server server.cfg` it is the dedicated server.
-* `openomsi-launcher-app` (`launcher/src-tauri`, a workspace of its own) - the launcher. A
+* `openbus-launcher-app` (`launcher/src-tauri`, a workspace of its own) - the launcher. A
   development build finds it when it is built into the same target folder as the game:
   `CARGO_TARGET_DIR=target cargo build --manifest-path launcher/src-tauri/Cargo.toml` puts it
-  into `target/debug` beside `openomsi` (`--release` for `target/release`).
-* `openomsi-launcher` (`crates/omsi-launcher-core`) - the launcher's commands for a terminal
-  (`openomsi-launcher --cli maps`, `--cli install '{"path":"mod.zip"}'` …); without `--cli`
+  into `target/debug` beside `openbus` (`--release` for `target/release`).
+* `openbus-launcher` (`crates/omsi-launcher-core`) - the launcher's commands for a terminal
+  (`openbus-launcher --cli maps`, `--cli install '{"path":"mod.zip"}'` …); without `--cli`
   it starts the game beside it with the same arguments.
 * `omsi-check` (`tools/omsi-check`) - loads every content file of an installation and reports
   what failed: `cargo run --release -p omsi-check -- "/path/to/OMSI 2"`.
@@ -57,10 +57,10 @@ Plain cargo works too: `cargo build --release -p omsi-app` builds `target/releas
 ## Icons
 
 The application icon is made from the logos in `assets/logos`:
-`assets/icons/app/openomsi.svg` (Windows/Linux) and `openomsi-macos.svg` (macOS, with the
-standard margin). `openomsi.ico` is embedded into the Windows executables at build time
-(`build.rs`, `winresource`), `openomsi.icns` goes into the macOS bundle, and
-`openomsi-256.png` is the window icon on Windows and Linux. To regenerate them after changing
+`assets/icons/app/openbus.svg` (Windows/Linux) and `openbus-macos.svg` (macOS, with the
+standard margin). `openbus.ico` is embedded into the Windows executables at build time
+(`build.rs`, `winresource`), `openbus.icns` goes into the macOS bundle, and
+`openbus-256.png` is the window icon on Windows and Linux. To regenerate them after changing
 the SVGs (needs `cargo install resvg`):
 
 ```sh

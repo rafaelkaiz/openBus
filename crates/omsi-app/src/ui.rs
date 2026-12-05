@@ -41,7 +41,7 @@ pub enum NoticeKind {
     Info,
     Warn,
     Alert,
-    /// A new openOMSI version (`update_watch`).
+    /// A new openBus version (`update_watch`).
     Update,
     /// Something the driver has to do (release the parking brake, start the engine, give
     /// the change): in the accent.
@@ -1177,7 +1177,7 @@ impl Loading {
     }
 }
 
-/// How long the last loads of each map took (`~/.openomsi/cache/load-times.json`: the map's
+/// How long the last loads of each map took (`~/.openbus/cache/load-times.json`: the map's
 /// file → the last three loads in seconds), so that the loading bar can go along the time the
 /// next one will likely take.
 pub struct LoadTimes;
@@ -1185,7 +1185,7 @@ pub struct LoadTimes;
 impl LoadTimes {
     fn path() -> Option<std::path::PathBuf> {
         let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
-        Some(std::path::PathBuf::from(home).join(".openomsi").join("cache").join("load-times.json"))
+        Some(std::path::PathBuf::from(home).join(".openbus").join("cache").join("load-times.json"))
     }
 
     fn read() -> serde_json::Map<String, serde_json::Value> {
@@ -1222,8 +1222,8 @@ fn expected_of(v: &serde_json::Value) -> Option<f32> {
     (!t.is_empty()).then(|| t.iter().sum::<f32>() / t.len() as f32)
 }
 
-/// The openOMSI wordmark (white letters, the orange "OMSI"), for the loading screen.
-const WORDMARK: &str = include_str!("../../../assets/logos/openomsi-wordmark-light.svg");
+/// The openBus wordmark (white letters, the orange "OMSI"), for the loading screen.
+const WORDMARK: &str = include_str!("../../../assets/logos/openbus-wordmark-light.svg");
 
 /// The pixels of a stretch of the loading bar `w` x `h` with its stripes: 45 degree bands of
 /// the accent and a lighter one, `period` pixels apart along the bar, moved `phase` pixels on.
@@ -1240,7 +1240,7 @@ fn stripe_pixels(w: u32, h: u32, period: u32, phase: u32, alpha: u8) -> Vec<u8> 
 }
 
 impl Ui {
-    /// The loading screen: the openOMSI wordmark large in the middle and the map's name under
+    /// The loading screen: the openBus wordmark large in the middle and the map's name under
     /// it; along the bottom a square amber bar whose stripes slide on (it is working), over
     /// it a rotating tip on the left and how far on the right. All of it `opacity` (fading
     /// over the first pictures of the session); `clock` moves the stripes and the tips.

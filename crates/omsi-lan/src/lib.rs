@@ -1,4 +1,4 @@
-//! openOMSI's multiplayer on top of the transport (`omsi-net`): what of a session needs no
+//! openBus's multiplayer on top of the transport (`omsi-net`): what of a session needs no
 //! game world - the host's mods for the players who join (`mods`), the voice chat's link
 //! to the GreenTeaSpeak plugin (`voice`), the WebSocket gateway, tunnel and status page
 //! (`gateway`), what of a vehicle goes over the network beyond its pose (`sync`), where a
@@ -27,10 +27,10 @@ pub mod voice;
 
 use std::path::PathBuf;
 
-/// `~/.openomsi`: the session's status file, the LAN mods' store, the voice chat's files.
+/// `~/.openbus`: the session's status file, the LAN mods' store, the voice chat's files.
 pub fn data_dir() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
-    Some(PathBuf::from(home).join(".openomsi"))
+    Some(PathBuf::from(home).join(".openbus"))
 }
 
 pub use omsi_net::LEFT_SERVER;

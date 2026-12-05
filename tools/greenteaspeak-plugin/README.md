@@ -1,24 +1,24 @@
-# openOMSI Voice (GreenTeaSpeak plugin)
+# openBus Voice (GreenTeaSpeak plugin)
 
-Positional voice for openOMSI multiplayer through [GreenTeaSpeak 2](https://greenteaspeak.de),
+Positional voice for openBus multiplayer through [GreenTeaSpeak 2](https://greenteaspeak.de),
 the way SaltyChat does it for FiveM: you hear the other players from where they stand or
 sit, quieter with distance, and muffled when one of you is in a bus and the other is not.
 
 ## For players
 
-1. Pack the plugin: `./package.sh` (makes `openomsi-voice.zip`).
+1. Pack the plugin: `./package.sh` (makes `openbus-voice.zip`).
 2. In GreenTeaSpeak: **Options → Extensions → Plugins → Install ZIP…** and choose it.
-3. Connect GreenTeaSpeak to the voice server your openOMSI server names, then join the
-   openOMSI server. The plugin moves you into the in-game channel and renames you
+3. Connect GreenTeaSpeak to the voice server your openBus server names, then join the
+   openBus server. The plugin moves you into the in-game channel and renames you
    `<name> #<player id>` so that the other games know who is who.
 
-openOMSI shows a line on the HUD while the voice chat is not ready (on another voice
+openBus shows a line on the HUD while the voice chat is not ready (on another voice
 server, microphone muted; GreenTeaSpeak not running: for the first ten seconds only). *Settings → General → Voice chat
 through GreenTeaSpeak* switches it off in the game.
 
 ## For server owners
 
-In `server.cfg` (a dedicated server) or `~/.openomsi/voice.cfg` (a game hosting by code):
+In `server.cfg` (a dedicated server) or `~/.openbus/voice.cfg` (a game hosting by code):
 
 ```
 voice_server_uid = abcdEFGH1234abcdEFGH1234abc=
@@ -41,7 +41,7 @@ hear them through proximity. The channel's password is sent to every player who 
 The plugin listens on `127.0.0.1:38088` (its storage key `port` changes that; this machine
 only). The game connects and sends one JSON object a line.
 
-The first line is `hello` with `key`: the contents of `~/.openomsi/voice-plugin.key`, which
+The first line is `hello` with `key`: the contents of `~/.openbus/voice-plugin.key`, which
 the game makes the first time it looks for the plugin (the storage key `keyFile` names
 another file). A connection whose first line is not that - a web page posting to the port,
 anything that looks like HTTP - is hung up on before anything of it is done. The plugin

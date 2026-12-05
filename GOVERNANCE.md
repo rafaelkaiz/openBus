@@ -1,19 +1,17 @@
 # Governance
 
-How openOMSI is run: who maintains it, how a change gets in, and how releases reach
+How openBus is run: who maintains it, how a change gets in, and how releases reach
 players. Changes to these rules are made like any other change, by a pull request.
 
 ## People
 
 | Role | Who | What they do |
 | --- | --- | --- |
-| Lead developers | [@thibautgnt](https://github.com/thibautgnt), [@isaacsa2](https://github.com/isaacsa2) | review and merge pull requests, decide what goes into a release, promote betas |
-| Repository administrator | [@turbo-devv](https://github.com/turbo-devv) | the repository's and organization's settings, secrets and access; reviews pull requests |
-| Maintainers | everyone with write access to the repository | review pull requests, triage issues, promote betas |
+| Maintainer | [@rafaelkaiz](https://github.com/rafaelkaiz) | the repository's settings and access; reviews and merges pull requests, decides what goes into a release |
 | Contributors | anyone | issues, pull requests, translations, testing betas |
 
-The original openOMSI codebase was created by usonskyyyy. The official organization is
-[openOMSI-org](https://github.com/openOMSI-org).
+openBus is a fork of [openOMSI](https://github.com/openOMSI-org/openOMSI); the original
+codebase was created by usonskyyyy and is developed by the openOMSI-org contributors.
 
 ## How a change gets in
 
@@ -24,7 +22,7 @@ The original openOMSI codebase was created by usonskyyyy. The official organizat
 3. It is merged when its checks are green and **one maintainer other than the author** has
    approved it, with every review conversation resolved. A red check is fixed before merging,
    even where GitHub would allow the merge.
-   [`.github/CODEOWNERS`](.github/CODEOWNERS) asks the lead developers and the administrator
+   [`.github/CODEOWNERS`](.github/CODEOWNERS) asks the maintainer
    for a review automatically.
 4. For a change to one of these, the author also asks a **second** maintainer to look at it
    when one is available: the release and update workflows (`.github/workflows/`,
@@ -60,11 +58,10 @@ the fix is promoted to stable without waiting for the week.
 ## Decisions and disagreements
 
 Most decisions are made in the pull request or the issue itself. When maintainers disagree,
-the discussion moves to the team's Discord channel, and the lead developers decide. A
+the maintainer decides. A
 decision that changes how the project is run is written down here.
 
 ## Becoming a maintainer
 
 A contributor who has had several pull requests merged and reviews others' work can be
-proposed by a maintainer. The lead developers agree, and the administrator grants write
-access.
+proposed by a maintainer, and the maintainer grants write access.

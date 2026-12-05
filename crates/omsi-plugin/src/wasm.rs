@@ -1,5 +1,5 @@
 //! WebAssembly plugins (`kind = "wasm"` in a `.oop`): a module built for wasm32-unknown-unknown,
-//! usually from Rust with the openOMSI plugin SDK, run by an interpreter (wasmi) on every platform
+//! usually from Rust with the openBus plugin SDK, run by an interpreter (wasmi) on every platform
 //! the game runs on - the same file on Windows, macOS, Linux and Android.
 //!
 //! The module reaches the game through one import, `openomsi.call(name, args)`, which calls a
@@ -89,11 +89,11 @@ impl WasmPlugin {
         let memory = instance.get_memory(&store, "memory").ok_or_else(|| format!("{name}: the module exports no memory"))?;
         let abi = instance
             .get_typed_func::<(), i32>(&store, "oop_abi")
-            .map_err(|_| format!("{name}: no oop_abi export - not an openOMSI plugin (build it with the openOMSI plugin SDK)"))?
+            .map_err(|_| format!("{name}: no oop_abi export - not an openBus plugin (build it with the openBus plugin SDK)"))?
             .call(&mut store, ())
             .map_err(|e| format!("{name}: oop_abi: {e}"))?;
         if abi != ABI {
-            return Err(format!("{name}: made for plugin ABI {abi}, this openOMSI runs ABI {ABI} - update {}", if abi > ABI { "openOMSI" } else { "the plugin" }));
+            return Err(format!("{name}: made for plugin ABI {abi}, this openBus runs ABI {ABI} - update {}", if abi > ABI { "openBus" } else { "the plugin" }));
         }
         let typed = |f: &str| format!("{name}: {f} is missing or has the wrong type");
         Ok(WasmPlugin {

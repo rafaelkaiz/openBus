@@ -1,11 +1,11 @@
 //! Positional voice in multiplayer through GreenTeaSpeak, the way SaltyChat does it for FiveM.
 //!
 //! GreenTeaSpeak 2 (a TeamSpeak-style voice client, <https://greenteaspeak.de>) runs plugins
-//! with a 3D voice API (`ctx.voice.setListenerPose` / `setClientPose`). openOMSI's plugin
+//! with a 3D voice API (`ctx.voice.setListenerPose` / `setClientPose`). openBus's plugin
 //! (`tools/greenteaspeak-plugin`) listens on `127.0.0.1:38088`; the game connects to it and
 //! sends one JSON object a line:
 //!
-//! - `hello`: first, the key of `~/.openomsi/voice-plugin.key` (made by the game, read by the
+//! - `hello`: first, the key of `~/.openbus/voice-plugin.key` (made by the game, read by the
 //!   plugin): anything else on that port - a web page posting to it, another program - is
 //!   not the game and is hung up on. The plugin answers `welcome`, or `refused` and hangs up
 //!   (another game is already linked to it).
@@ -25,7 +25,7 @@
 //! (who speaks now: drawn by their name tags) and `mute`.
 //!
 //! The voice server is the host's to name: `voice_server_uid`, `voice_channel` and the rest in
-//! a dedicated server's `server.cfg`, or `~/.openomsi/voice.cfg` for a game that hosts. A
+//! a dedicated server's `server.cfg`, or `~/.openbus/voice.cfg` for a game that hosts. A
 //! joining game asks for it with the command `voice?` and the host answers `voice …`.
 //!
 //! Players are told apart in the voice channel by their nicknames: `<name> #<id>` with the
@@ -112,7 +112,7 @@ impl VoiceServer {
         Some(s)
     }
 
-    /// `~/.openomsi/voice.cfg` of a game that hosts (the same keys as `server.cfg`).
+    /// `~/.openbus/voice.cfg` of a game that hosts (the same keys as `server.cfg`).
     pub fn host_file() -> Option<VoiceServer> {
         let text = std::fs::read_to_string(crate::data_dir()?.join("voice.cfg")).ok()?;
         let kv = parse_kv(&text);
@@ -160,7 +160,7 @@ impl VoiceServer {
 pub static SERVER_VOICE: std::sync::OnceLock<Option<VoiceServer>> = std::sync::OnceLock::new();
 
 /// The voice server this game names when it hosts: a dedicated server's `server.cfg`, else
-/// `~/.openomsi/voice.cfg`.
+/// `~/.openbus/voice.cfg`.
 pub fn hosted() -> Option<VoiceServer> {
     match SERVER_VOICE.get() {
         Some(v) => v.clone(),
@@ -229,7 +229,7 @@ pub fn nickname(name: &str, id: u32) -> String {
     format!("{}{tail}", short.trim_end())
 }
 
-/// `~/.openomsi/voice-plugin.key`: the key the game says `hello` with and the plugin
+/// `~/.openbus/voice-plugin.key`: the key the game says `hello` with and the plugin
 /// checks it against (no web page or other program on this machine can read it).
 pub fn key_path() -> Option<PathBuf> {
     Some(crate::data_dir()?.join("voice-plugin.key"))
@@ -360,7 +360,7 @@ fn link_thread(addr: SocketAddr, key_file: Option<PathBuf>, out: Receiver<String
             Ok(w) => w,
             Err(_) => continue,
         };
-        let hello = json!({ "type": "hello", "game": "openOMSI", "protocol": 2, "key": key }).to_string() + "\n";
+        let hello = json!({ "type": "hello", "game": "openBus", "protocol": 2, "key": key }).to_string() + "\n";
         if writer.write_all(hello.as_bytes()).is_err() {
             if !idle(&out, RECONNECT) {
                 return;
@@ -388,7 +388,7 @@ fn link_thread(addr: SocketAddr, key_file: Option<PathBuf>, out: Receiver<String
                 }
             }
             if !welcomed && since.elapsed() > HELLO_TIMEOUT {
-                refused = Some("the openOMSI plugin in GreenTeaSpeak does not answer (an older version? install it again)".into());
+                refused = Some("the openBus plugin in GreenTeaSpeak does not answer (an older version? install it again)".into());
                 break 'link true;
             }
             // what the plugin says
@@ -615,7 +615,7 @@ impl Voice {
         if self.initiated.as_ref() != Some(&(server.clone(), nick.clone())) {
             let sent = self.send(json!({
                 "type": "initiate",
-                "game": "openOMSI",
+                "game": "openBus",
                 "protocol": 1,
                 "serverUid": server.server_uid,
                 "channel": server.channel,
@@ -728,7 +728,7 @@ impl Voice {
             }
             // (for the first seconds: a player who does not want to talk is not told so
             // all session long)
-            return (self.unlinked_t < HINT_SECS).then(|| "Voice: start GreenTeaSpeak with the openOMSI plugin to talk".into());
+            return (self.unlinked_t < HINT_SECS).then(|| "Voice: start GreenTeaSpeak with the openBus plugin to talk".into());
         }
         if let Some(p) = &self.status.problem {
             return Some(format!("Voice: {p}"));
@@ -888,14 +888,14 @@ mod tests {
         BufReader::new(conn.try_clone().unwrap()).read_line(&mut first).unwrap();
         let hello: Value = serde_json::from_str(&first).unwrap();
         assert_eq!(hello["type"], "hello");
-        conn.write_all(b"{\"type\":\"refused\",\"error\":\"another openOMSI game is already linked\"}\n").unwrap();
+        conn.write_all(b"{\"type\":\"refused\",\"error\":\"another openBus game is already linked\"}\n").unwrap();
         drop(conn);
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline && v.refused.is_none() {
             v.tick(0.01, ("Max", 1), None, &[]);
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert_eq!(v.hud_line().as_deref(), Some("Voice: another openOMSI game is already linked"));
+        assert_eq!(v.hud_line().as_deref(), Some("Voice: another openBus game is already linked"));
         assert!(!v.status.linked);
         let _ = std::fs::remove_dir_all(v.key.as_ref().unwrap().parent().unwrap());
     }

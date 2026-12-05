@@ -238,7 +238,7 @@ fn cache_path() -> Option<std::path::PathBuf> {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
     let home = std::path::PathBuf::from(home);
     // An unavailable home or cache is harmless; do not write into the game/mod folders.
-    home.is_absolute().then(|| home.join(".openomsi/cache/cloud-noise-v1.bin"))
+    home.is_absolute().then(|| home.join(".openbus/cache/cloud-noise-v1.bin"))
 }
 
 fn load_noise(path: Option<&std::path::Path>) -> Noise {

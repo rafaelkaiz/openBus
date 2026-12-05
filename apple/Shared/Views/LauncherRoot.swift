@@ -133,7 +133,7 @@ struct Sidebar: View {
                     .background(Theme.accent, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 if !railOnly {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("openOMSI").font(.inter(17, .bold)).tracking(-0.3)
+                        Text("openBus").font(.inter(17, .bold)).tracking(-0.3)
                         Text("Launcher \(store.version)").font(.inter(11.5, .medium)).foregroundStyle(Theme.muted)
                     }
                 }
@@ -257,7 +257,7 @@ struct Dialogs: View {
                 HStack(spacing: 8) {
                     Spacer()
                     if detail != nil {
-                        Button("Report on GitHub") { Platform.openURL("https://github.com/openOMSI-org/openOMSI/issues/new") }.buttonStyle(.secondary)
+                        Button("Report on GitHub") { Platform.openURL("https://github.com/rafaelkaiz/openBus/issues/new") }.buttonStyle(.secondary)
                     }
                     Button("Close", action: close).buttonStyle(.primary)
                 }

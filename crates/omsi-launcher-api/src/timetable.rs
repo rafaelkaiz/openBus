@@ -6,8 +6,8 @@ use serde_json::{json, Value};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
-const COPY_MARK: &str = ".openomsi-ttdata-copy";
-const PARTIAL: &str = "TTData.openomsi-partial";
+const COPY_MARK: &str = ".openbus-ttdata-copy";
+const PARTIAL: &str = "TTData.openbus-partial";
 const NOT_IN_NAMES: [char; 9] = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
 
 static WRITING: Mutex<()> = Mutex::new(());
@@ -244,7 +244,7 @@ fn copy_whole(original: &Path, dir: &Path) -> Result<(), String> {
             std::fs::write(partial.join(&name), bytes).map_err(err)?;
         }
     }
-    std::fs::write(partial.join(COPY_MARK), b"TTData copied by the openOMSI launcher's timetable editor; its reset deletes this folder\n").map_err(err)?;
+    std::fs::write(partial.join(COPY_MARK), b"TTData copied by the openBus launcher's timetable editor; its reset deletes this folder\n").map_err(err)?;
     std::fs::rename(&partial, dir).map_err(err)
 }
 
@@ -294,7 +294,7 @@ mod tests {
     }
 
     fn dirs_at(name: &str, omsi: &str, content: &str) -> Dirs {
-        let top = std::env::temp_dir().join(format!("openomsi-timetable-{name}-{}", std::process::id()));
+        let top = std::env::temp_dir().join(format!("openbus-timetable-{name}-{}", std::process::id()));
         std::fs::remove_dir_all(&top).ok();
         let (omsi, content) = (top.join(omsi), top.join(content));
         std::fs::create_dir_all(&content).unwrap();
@@ -419,7 +419,7 @@ mod tests {
 
     #[test]
     fn a_content_folder_inside_the_omsi_folder_is_written_to() {
-        let d = dirs_at("contentinside", "OMSI 2", "OMSI 2/openOMSI");
+        let d = dirs_at("contentinside", "OMSI 2", "OMSI 2/openBus");
         let map = map_at(&d.omsi);
         let p = place(&d, &map);
         let before = snapshot(&map);

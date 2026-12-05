@@ -9,7 +9,7 @@ pub(crate) struct SoundState {
     pub(crate) audio: Option<omsi_audio::AudioEngine>,
     /// Sounds of the world around the camera (rain, footsteps).
     pub(crate) ambience: Option<ambience::Ambience>,
-    /// openOMSI's ambience from recordings (settings `ambient`, `vol_ambient`).
+    /// openBus's ambience from recordings (settings `ambient`, `vol_ambient`).
     pub(crate) soundscape: Option<crate::soundscape::Soundscape>,
     /// Positional voice through GreenTeaSpeak in a session (`voice`).
     pub(crate) voice: Option<crate::voice::Voice>,
@@ -79,7 +79,7 @@ pub(crate) struct Integrations {
     pub(crate) plugin_command: bool,
     /// The Lua plugins' panels and notifications on the screen (`omsi.ui`).
     pub(crate) plugin_panels: crate::plugin_ui::PluginPanels,
-    /// Discord's "Playing openOMSI" status, and when it was last brought up to date.
+    /// Discord's "Playing openBus" status, and when it was last brought up to date.
     pub(crate) discord: Option<crate::discord::Discord>,
     pub(crate) discord_t: f32,
     // Steamworks API layer and it's last updated time

@@ -54,7 +54,7 @@ pub(crate) struct Shell {
     picture: Option<(u32, u32, Vec<u8>)>,
     /// The picture's texture once it is on the card.
     pub(crate) picture_tex: Option<usize>,
-    /// The openOMSI logo (the launcher's sidebar has it) on the card, and in the graphics of
+    /// The openBus logo (the launcher's sidebar has it) on the card, and in the graphics of
     /// the `shot` pictures.
     pub(crate) logo_tex: Option<usize>,
     shot_logo: Option<usize>,

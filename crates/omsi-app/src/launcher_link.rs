@@ -1,11 +1,11 @@
 //! The launcher is another program: the desktop launcher (`launcher/`, a Tauri window over
-//! omsi-launcher-core, `openomsi-launcher-app`) beside the game, or any program
+//! omsi-launcher-core, `openbus-launcher-app`) beside the game, or any program
 //! `OMSI_LAUNCHER` names. A plain start opens it; the game has no launcher window of its own.
 
 use super::*;
 
 /// The desktop launcher's program name.
-const APP_LAUNCHER: &str = if cfg!(windows) { "openomsi-launcher-app.exe" } else { "openomsi-launcher-app" };
+const APP_LAUNCHER: &str = if cfg!(windows) { "openbus-launcher-app.exe" } else { "openbus-launcher-app" };
 
 /// The desktop launcher: beside this program (in the same bundle on macOS; a development
 /// build's folder when it was built into the same target folder, see docs/BUILDING.md).
@@ -25,7 +25,7 @@ pub(crate) fn open_app_launcher() -> Result<()> {
     let dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
     let Some(bin) = find_app_launcher() else {
         let text = format!(
-            "The openOMSI launcher ({APP_LAUNCHER}) was not found. It belongs in the same folder as the game ({}).\n\nPlease download openOMSI again and keep all of its files together.",
+            "The openBus launcher ({APP_LAUNCHER}) was not found. It belongs in the same folder as the game ({}).\n\nPlease download openBus again and keep all of its files together.",
             dir.display()
         );
         fatal_message(&text);
@@ -38,7 +38,7 @@ pub(crate) fn open_app_launcher() -> Result<()> {
         None => None,
     };
     if let Some(why) = failed {
-        let text = format!("The openOMSI launcher ({}) {why}.\n\n{}", bin.display(), webview_hint());
+        let text = format!("The openBus launcher ({}) {why}.\n\n{}", bin.display(), webview_hint());
         fatal_message(&text);
         anyhow::bail!("{text}");
     }
@@ -52,9 +52,9 @@ pub(crate) fn open_app_launcher() -> Result<()> {
 fn start_app_launcher(bin: &Path, exe: &Path, fresh: bool) -> Option<String> {
     log::info!("starting the desktop launcher {}{}", bin.display(), if fresh { " (a fresh web view profile)" } else { "" });
     let mut cmd = std::process::Command::new(bin);
-    cmd.env("OPENOMSI_BIN", exe);
+    cmd.env("OPENBUS_BIN", exe);
     if fresh {
-        cmd.env("OPENOMSI_WEBVIEW_FRESH", "1");
+        cmd.env("OPENBUS_WEBVIEW_FRESH", "1");
     }
     let mut child = match cmd.spawn() {
         Ok(c) => c,
@@ -117,7 +117,7 @@ fn offer_webview2() -> bool {
     use windows::core::PCWSTR;
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONQUESTION, MB_YESNO};
     let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-    let (t, c) = (wide("The openOMSI launcher shows its window with Microsoft Edge WebView2, which this Windows does not have yet.\n\nInstall it now with Microsoft's installer?"), wide("openOMSI"));
+    let (t, c) = (wide("The openBus launcher shows its window with Microsoft Edge WebView2, which this Windows does not have yet.\n\nInstall it now with Microsoft's installer?"), wide("openBus"));
     // SAFETY: both strings are NUL-terminated and live for the call
     if unsafe { MessageBoxW(None, PCWSTR(t.as_ptr()), PCWSTR(c.as_ptr()), MB_YESNO | MB_ICONQUESTION) } != IDYES {
         return false;
@@ -136,7 +136,7 @@ fn offer_webview2() -> bool {
 fn webview_hint() -> String {
     if cfg!(windows) {
         match omsi_platform::webview2::runtime() {
-            Some(rt) if rt.present => format!("Its log is in the openOMSI data folder (launcher.log); Microsoft Edge WebView2 {} is installed.", rt.version),
+            Some(rt) if rt.present => format!("Its log is in the openBus data folder (launcher.log); Microsoft Edge WebView2 {} is installed.", rt.version),
             _ => "The launcher's window needs Microsoft Edge WebView2 (part of Windows 10 and 11; for older systems: https://developer.microsoft.com/microsoft-edge/webview2/).".to_string(),
         }
     } else if cfg!(target_os = "linux") {
@@ -149,7 +149,7 @@ fn webview_hint() -> String {
             base.to_string()
         }
     } else {
-        "Its log is in the openOMSI data folder (launcher.log).".to_string()
+        "Its log is in the openBus data folder (launcher.log).".to_string()
     }
 }
 
@@ -162,7 +162,7 @@ pub(crate) fn open_launcher() -> Result<bool> {
     log::info!("starting the launcher {}", bin.display());
     let exe = std::env::current_exe().unwrap_or_default();
     std::process::Command::new(&bin)
-        .env("OPENOMSI_BIN", &exe)
+        .env("OPENBUS_BIN", &exe)
         .spawn()
         .map_err(|e| anyhow!("starting {}: {e}", bin.display()))?;
     Ok(true)

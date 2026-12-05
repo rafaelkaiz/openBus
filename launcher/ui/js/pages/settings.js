@@ -13,7 +13,7 @@ import { SETTINGS_TABS, GRAPHICS_PROFILE_KEYS } from './settings-schema.js';
 import { VersionsDialog } from './versions.js';
 import { RadioStations } from './radio-stations.js';
 
-const REPO_URL = 'https://github.com/openOmsi-project/openOMSI';
+const REPO_URL = 'https://github.com/rafaelkaiz/openBus';
 
 /** A number, also of the text a select keeps ("0.65"); NaN for anything else. */
 function num(x) {
@@ -348,9 +348,9 @@ function VersionRow() {
   const [open, setOpen] = useState(false);
   return html`<${UpdateRow} /><div class="setting-row full">
     <div class="row wrap">
-      <span class="muted small grow">${t('This is openOMSI {version}', { version: S.boot?.version || '' })}</span>
+      <span class="muted small grow">${t('This is openBus {version}', { version: S.boot?.version || '' })}</span>
       ${S.boot?.versions && html`<${Button} small icon="history" label="Choose a version…" onClick=${() => setOpen(true)} />`}
-      <${Button} small kind="ghost" icon="external" onClick=${() => call('open_url', { url: REPO_URL }).catch((e) => toast(e.message, 'error'))}>github.com/openOmsi-project/openOMSI</${Button}>
+      <${Button} small kind="ghost" icon="external" onClick=${() => call('open_url', { url: REPO_URL }).catch((e) => toast(e.message, 'error'))}>github.com/rafaelkaiz/openBus</${Button}>
     </div>
     ${open && html`<${VersionsDialog} onClose=${() => setOpen(false)} />`}
   </div>`;

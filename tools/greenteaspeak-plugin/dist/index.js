@@ -1,9 +1,9 @@
-// openOMSI Voice - a GreenTeaSpeak 2 plugin (@greentea/plugin-sdk) for positional voice in
-// openOMSI multiplayer, the way SaltyChat does it for FiveM, plus a map-wide bus radio.
+// openBus Voice - a GreenTeaSpeak 2 plugin (@greentea/plugin-sdk) for positional voice in
+// openBus multiplayer, the way SaltyChat does it for FiveM, plus a map-wide bus radio.
 //
 // The game (crates/omsi-app/src/voice.rs) connects to 127.0.0.1:38088 and sends one JSON
 // object a line:
-//   hello     {key}: first, the key of ~/.openomsi/voice-plugin.key (the game makes it).
+//   hello     {key}: first, the key of ~/.openbus/voice-plugin.key (the game makes it).
 //             Whatever else connects (a web page posting to the port, another program) is
 //             hung up on; one game is linked at a time. Answered with welcome / refused.
 //   initiate  {serverUid, channel, password, nickname, range}: go to the session's channel
@@ -44,7 +44,7 @@ let ctx = null;
 let server = null;
 /** The one game linked (it said hello with the key), null when none. */
 let game = null;
-/** The key file: storage key "keyFile", else ~/.openomsi/voice-plugin.key. */
+/** The key file: storage key "keyFile", else ~/.openbus/voice-plugin.key. */
 let keyFile = "";
 const unsubscribe = [];
 
@@ -78,7 +78,7 @@ function broadcast(msg) {
 function defaultKeyFile() {
   // (the game's home: HOME first, as it looks for it)
   const home = process.env.HOME || process.env.USERPROFILE || os.homedir();
-  return path.join(home, ".openomsi", "voice-plugin.key");
+  return path.join(home, ".openbus", "voice-plugin.key");
 }
 
 /** The game's key is this one (read afresh: the game makes the file when it first runs). */
@@ -87,7 +87,7 @@ function keyMatches(given) {
   try {
     key = fs.readFileSync(keyFile, "utf8").trim();
   } catch (e) {
-    ctx.log.warn("no key file at " + keyFile + " (start openOMSI once)");
+    ctx.log.warn("no key file at " + keyFile + " (start openBus once)");
     return false;
   }
   if (key.length < 32 || typeof given !== "string") return false;
@@ -360,17 +360,17 @@ function onHello(sock, line) {
     m = JSON.parse(line);
   } catch (_) {}
   if (!m || m.type !== "hello" || !keyMatches(m.key)) {
-    ctx.log.warn("a connection that is not openOMSI's (no hello with its key): hung up");
+    ctx.log.warn("a connection that is not openBus's (no hello with its key): hung up");
     sock.destroy();
     return false;
   }
   if (game && !game.destroyed) {
-    send(sock, { type: "refused", error: "another openOMSI game is already linked to GreenTeaSpeak" });
+    send(sock, { type: "refused", error: "another openBus game is already linked to GreenTeaSpeak" });
     sock.end();
     return false;
   }
   game = sock;
-  ctx.log.info("openOMSI connected");
+  ctx.log.info("openBus connected");
   send(sock, { type: "welcome" });
   return true;
 }
@@ -391,7 +391,7 @@ function onGame(sock) {
       // (a browser posting to the port, or something that is not the game at all: gone
       // before a line of it is read)
       if (looksLikeHttp(buf) || (buf.length > MAX_HELLO && buf.indexOf("\n") < 0) || buf[0] !== "{") {
-        ctx.log.warn("a connection that is not openOMSI's: hung up");
+        ctx.log.warn("a connection that is not openBus's: hung up");
         sock.destroy();
         return;
       }
@@ -413,7 +413,7 @@ function onGame(sock) {
       try {
         onMessage(sock, JSON.parse(line));
       } catch (e) {
-        ctx.log.warn("bad line from openOMSI", e);
+        ctx.log.warn("bad line from openBus", e);
       }
     }
   });
@@ -421,7 +421,7 @@ function onGame(sock) {
     clearTimeout(timer);
     if (game !== sock) return;
     game = null;
-    ctx.log.info("openOMSI disconnected");
+    ctx.log.info("openBus disconnected");
     reset();
   };
   sock.on("close", gone);
@@ -451,7 +451,7 @@ export default {
     server = net.createServer(onGame);
     server.on("error", (e) => ctx.log.error("cannot listen on 127.0.0.1:" + port, e));
     // (this machine only: a game elsewhere has no business moving us about)
-    server.listen(port, "127.0.0.1", () => ctx.log.info("waiting for openOMSI on 127.0.0.1:" + port));
+    server.listen(port, "127.0.0.1", () => ctx.log.info("waiting for openBus on 127.0.0.1:" + port));
   },
 
   async deactivate() {

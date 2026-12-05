@@ -210,7 +210,7 @@ impl Ui {
         let left = x + (PAD + TEXT_IN) * s;
         // (the game's name in the accent; the list names above are in capitals)
         // (as the launcher's section headings: small bold capitals, dim; the title bold)
-        let eyebrow = if sub.is_empty() { "OPENOMSI".to_string() } else { sub.to_uppercase() };
+        let eyebrow = if sub.is_empty() { "OPENBUS".to_string() } else { sub.to_uppercase() };
         let room = w - (PAD + TEXT_IN) * 2.0 * s;
         let eyebrow = clip_bold(&self.text, &eyebrow, 11.0 * s, room);
         let e = self.text.label(r, scene, &eyebrow, (11.0 * s) as u32 | BOLD, DIM);
@@ -730,7 +730,7 @@ impl Ui {
         self.text.rounded(r, scene, [rail_w - 1.0, 0.0, rail_w, f.height], 0.0, EDGE);
         // the game's name and version, as at the top of the launcher's rail
         let bx = 24.0 * s + cut;
-        let name_w = self.put(r, scene, "openOMSI", (20.0 * s) as u32 | BOLD, WHITE, bx, 34.0 * s);
+        let name_w = self.put(r, scene, "openBus", (20.0 * s) as u32 | BOLD, WHITE, bx, 34.0 * s);
         self.put(r, scene, crate::startup::VERSION, (12.0 * s) as u32, MUTED, bx, 54.0 * s);
         // what state the game is in, a small amber tag beside the name
         let tag = if f.paused { "PAUSED" } else { "MENU" };

@@ -1,10 +1,10 @@
 # User guide
 
-How to run openOMSI, drive, use the launcher, install mods and play over LAN. For building
+How to run openBus, drive, use the launcher, install mods and play over LAN. For building
 from source see [BUILDING.md](BUILDING.md).
 For OpenXR headset setup and controls on Windows, see [VR.md](VR.md).
 
-> openOMSI runs on the content of an **original OMSI 2 installation**. Without one the game does not start.
+> openBus runs on the content of an **original OMSI 2 installation**. Without one the game does not start.
 
 ## Checking an installation
 
@@ -17,12 +17,12 @@ This loads every content file in the install with the new loaders and reports wh
 ## Running
 
 ```bash
-openomsi --root "/path/to/OMSI 2"
+openbus --root "/path/to/OMSI 2"
 ```
 
 `--root` is only needed once: the path is remembered, so afterwards the program can be
 started with no arguments at all. Without it the installation is looked for in `$OMSI_ROOT`,
-next to the program (an `OMSI 2 Original` or `OMSI 2` folder beside openOMSI) and in the
+next to the program (an `OMSI 2 Original` or `OMSI 2` folder beside openBus) and in the
 usual Steam locations.
 
 Started without arguments the program opens the launcher (see below). `--menu` shows the
@@ -57,7 +57,7 @@ Everything can also be given on the command line, which then skips both:
 Passengers → Passenger animations** and choose **Procedural (experimental)** to test the
 earlier foot-planted/IK poses. **Original OMSI** is the default and remains compatible.
 For temporary A/B tests without changing the saved setting, set `OMSI_PAX_ANIMATION=enhanced`
-before starting openOMSI (or `OMSI_PAX_ANIMATION=original` to force the classic mode).
+before starting openBus (or `OMSI_PAX_ANIMATION=original` to force the classic mode).
 
 **Character models.** **Settings → Gameplay → Passengers → Character models** chooses how
 the people look. **Original** (the default) draws the people of OMSI's content. **High
@@ -68,7 +68,7 @@ about, smile when they pay, now and then raise their brows, frown in thought or 
 at night, and their lips move with what they say. This is drawn on your computer only: the
 passengers themselves (where they go, sit and pay) stay as they are, and in multiplayer the
 others see their own people. The avatars are downloaded once, the first time the setting is
-on (about 310 MB, into `~/.openomsi/avatars`); until they are there the people stay the
+on (about 310 MB, into `~/.openbus/avatars`); until they are there the people stay the
 content's own. `OMSI_CHARACTER_MODELS=improved` or `=original` overrides the setting for one
 session, `OMSI_AVATARS_DIR` names another folder of avatars.
 This is a visual experiment: check boarding, seats, door steps, CPU time and mirrors before
@@ -89,17 +89,17 @@ is the same thing for an offscreen run.
 **Updates.** (Not yet in the desktop launcher and the Android page: offering and installing an
 update was the game's old launcher window's, which is gone, and their update page is still to
 come - until then a new release is downloaded from the
-[latest release](https://github.com/openOMSI-org/openOMSI/releases/latest) page. During a session the game
+[latest release](https://github.com/rafaelkaiz/openBus/releases/latest) page. During a session the game
 still downloads a newer release and says so, as below.) When the launcher starts it asks
-[github.com/openOMSI-org/openOMSI](https://github.com/openOMSI-org/openOMSI) for the latest release
+[github.com/rafaelkaiz/openBus](https://github.com/rafaelkaiz/openBus) for the latest release
 and, when there is a newer one, offers it: **Update now** downloads it (checked against the
 SHA-256 GitHub lists), puts the new program in place of the old one and starts the launcher
-again - on Windows `openomsi.exe` and `openomsi-launcher.exe`, on macOS the `openOMSI.app`
+again - on Windows `openbus.exe` and `openbus-launcher.exe`, on macOS the `openBus.app`
 you started, on Linux the program files; mods, content and settings stay. On Android the
-system's installer asks "Do you want to update this app?"; Update replaces openOMSI and starts
+system's installer asks "Do you want to update this app?"; Update replaces openBus and starts
 it again, Cancel leaves it as it was. Settings → General → Updates: look for updates at the start (on
 by default), install without asking (off by default), the update channel (Stable, the tested
-releases, by default; Beta, every new version before it is tested, for testers), Check now. A folder openOMSI cannot
+releases, by default; Beta, every new version before it is tested, for testers), Check now. A folder openBus cannot
 write to (Program Files, an app opened straight from Downloads on macOS) is reported with
 what to do. A download that breaks goes on where it stopped (up to four times), a request
 that times out is tried again after 3 and 10 s, and when the GitHub API does not answer (or
@@ -107,7 +107,7 @@ says its hourly limit is reached) the latest tag is taken from github.com itself
 
 The launcher also looks again every 30 minutes while it is open, and right after a game it
 started ends. During a session the game looks a minute in and every hour after: a newer
-version is downloaded in the background and a card over the navigator says so ("openOMSI
+version is downloaded in the background and a card over the navigator says so ("openBus
 X is out"); when the session ends the launcher installs the file already downloaded (by
 itself with "Install updates without asking", else it offers it), and never while a game
 runs. "Tell me about a new version during a session" switches the cards off (the download
@@ -115,24 +115,24 @@ goes on). `OMSI_NO_UPDATE=1` switches the checks off; `OMSI_UPDATE_URL` points t
 release description (GitHub's format; `file://` works, for testing - the game then looks after
 3 s).
 
-**When a version does not start.** openOMSI heals a start that breaks on its own, before
+**When a version does not start.** openBus heals a start that breaks on its own, before
 anything that could break has run: when it is started (a double click, the launcher) it first
 starts a small watcher without a window. If the launcher crashes, ends on an error or has not
 drawn its first frames after two minutes (it is then ended), the watcher steps in - when that
 version never started on this computer, or failed twice in a row:
 
 1. a newer release, when there is one, is downloaded and installed (its program must start
-   before it replaces anything) and openOMSI starts again;
+   before it replaces anything) and openBus starts again;
 2. else the version the last update replaced - kept beside it until the new version has
-   started well once - is put back, and openOMSI starts again;
-3. else openOMSI starts once more in **safe mode** (the basic render pipelines, no plugins);
+   started well once - is put back, and openBus starts again;
+3. else openBus starts once more in **safe mode** (the basic render pipelines, no plugins);
 4. else a message says what to do (download the latest release, where the log is).
 
 Each step is told in a message box. A version that failed is never installed again on this
 computer, only a newer one. The project can also list a released version as broken
 (`release/health.json`); such a version goes back to the one before, or on to a fixed one, at
 the next start even when it starts well. A crash in the middle of a drive is not a broken
-start: nothing is changed then. The guard keeps its own record in `~/.openomsi/guard/`
+start: nothing is changed then. The guard keeps its own record in `~/.openbus/guard/`
 (`guard.log`, `starts.json`, `bad-versions`). `OMSI_NO_GUARD=1` switches it off. On Android
 the next start after one that never reached the launcher looks for an update at once (the
 system's installer asks); going back is the system's business there.
@@ -249,8 +249,8 @@ nothing - what virtual bus companies ask their drivers for.
 
 ## The launcher
 
-The launcher is a program of its own beside the game, `openomsi-launcher-app` (a Tauri window,
-`launcher/`, see its README): `openomsi` started without arguments opens it, and where it is
+The launcher is a program of its own beside the game, `openbus-launcher-app` (a Tauri window,
+`launcher/`, see its README): `openbus` started without arguments opens it, and where it is
 missing - or its window cannot open, for want of WebView2 on an old Windows (the game offers
 Microsoft's installer) or of WebKitGTK 4.1 on Linux - the game says so and where it belongs
 (on Linux in a dialog of the desktop as well as in the terminal).
@@ -265,7 +265,7 @@ update can remove the package again, then run the same commands once more).
 On Android the same page shows in a web view over the game's window; iPhone, iPad and the Mac
 app have a launcher of their own (SwiftUI). The Drive page shows the chosen bus as a picture
 **drawn by the game's renderer** (the game program runs beside the launcher as its helper,
-`openomsi --launcher-service`) - its model, paint, materials, reflections and shadows exactly
+`openbus --launcher-service`) - its model, paint, materials, reflections and shadows exactly
 as in the game, under the light of the chosen time and weather; drag on it to turn the bus,
 scroll to zoom. Its pages:
 
@@ -275,7 +275,7 @@ scroll to zoom. Its pages:
   the weather presets that suit the season), and the roadbook with the IBIS codes; the
   summary and **Start the duty** bottom right.
 * **Profile** - hours, experience and level, from OMSI's own `.odr` personnel files plus
-  the session summaries the game writes to `~/.openomsi/sessions`.
+  the session summaries the game writes to `~/.openbus/sessions`.
 * **Settings** - everything in `settings.cfg` below, saved as it changes; keys the page
   does not manage are kept as they are. One tab for each thing one comes to change:
   *Graphics* (the graphics mode and the quality presets for it first - a preset tunes the
@@ -290,12 +290,12 @@ scroll to zoom. Its pages:
   affects the game on its next start. Discord must be running
   on the same computer.
   **Voice chat through GreenTeaSpeak** (on by default): in multiplayer, the other players
-  are heard from where they are, when GreenTeaSpeak 2 runs with the openOMSI plugin and the
+  are heard from where they are, when GreenTeaSpeak 2 runs with the openBus plugin and the
   server names a voice channel (see [SERVER.md](SERVER.md) and
   `tools/greenteaspeak-plugin/README.md`).
 * **Controls** - `Inputs/keyboard.cfg`: click a key, press the new one; clashes are red. The
-  keys and the game controllers are kept in `~/.openomsi/Inputs` (on Windows
-  `C:\Users\<you>\.openomsi\Inputs`), so an update or a new program folder keeps them; the first
+  keys and the game controllers are kept in `~/.openbus/Inputs` (on Windows
+  `C:\Users\<you>\.openbus\Inputs`), so an update or a new program folder keeps them; the first
   start of this version brings over those an earlier one saved beside the program. The
   keys are the game's with *Driving keys: Custom controls* (Settings → Driving); with a ready-made
   layout (W A S D, arrows) those keys drive and win over the list - the page says so, and
@@ -330,7 +330,7 @@ scroll to zoom. Its pages:
   (it is then neither read nor listed as steering); **Remove this device** (clicked twice) takes
   one out of the list, kept so by **Save**. Select a device to adjust *Steering force*
   (centering and resistance) and *Vibration* separately, then press **Save**. The values are stored
-  for that device in `~/.openomsi/Inputs/gamectrler.cfg`; restart a running game to use
+  for that device in `~/.openbus/Inputs/gamectrler.cfg`; restart a running game to use
   the new values. *Force feedback and vibration* in Settings → Driving remains the global on/off switch.
 * **Sessions** - every game started from the launcher, with its log, a **Stop** that lets
   it save its run (SIGTERM, up to 8 s, and only a stuck game is killed) and, for a LAN
@@ -339,17 +339,17 @@ scroll to zoom. Its pages:
   .zip, .7z or .rar dropped on the window is installed.
 * **Setup** - where the original installation and the game binary are. The OMSI 2 folder may
   be given as a path with quotes, as `Omsi.exe` itself or as a folder inside it; unpacked into
-  the OMSI 2 folder itself, openOMSI keeps its own content in an `openOMSI` folder there and
+  the OMSI 2 folder itself, openBus keeps its own content in an `openBus` folder there and
   never writes to the game's.
 
 ```bash
 scripts/build-macos.sh   # or build-windows.cmd / build-linux.sh: the game opens the launcher
 ```
 
-Without a person at it: `OPENOMSI_LAUNCHER_SELFTEST=1 openomsi-launcher-app` checks the page in
+Without a person at it: `OPENBUS_LAUNCHER_SELFTEST=1 openbus-launcher-app` checks the page in
 a hidden window and prints a report (see `launcher/README.md`). The data side is
 `crates/omsi-launcher-core`:
-`openomsi-launcher --cli lines '{"map":"maps/Grundorf/global.cfg"}'` runs any of its commands
+`openbus-launcher --cli lines '{"map":"maps/Grundorf/global.cfg"}'` runs any of its commands
 from a terminal - `config`, `maps`, `vehicles`, `weather`, `lines`, `ibis`, `profiles`,
 `profile`, `mods`, `modinfo`, `install`, `instances`, `stop`, `log`, `join`, `settings`,
 `save_settings`, `keybindings`, `save_keybindings`, `preview`, `args`, `launch`. `lines`
@@ -358,7 +358,7 @@ lines, as in the game, whose default date is 1989-05-30.
 
 ## Settings, enhanced graphics, the navigator
 
-`~/.openomsi/settings.cfg` (written by the launcher's settings page, or by hand) holds
+`~/.openbus/settings.cfg` (written by the launcher's settings page, or by hand) holds
 `msaa` (1/2/4/8; a count the GPU cannot do falls back to the next lower one, and Enhanced+ draws 8 at 4), `anisotropy`
 (1..16), `ssao`, `shadows`, `shadow_size`, `shadow_blobs` (the models' `[isshadow]` shadow
 meshes, OMSI's flat blob under a vehicle, laid on the road its wheels stand on; off, only the
@@ -394,7 +394,7 @@ calm of the full chain). The bus's own screens in Enhanced (the IBIS, ticket and
 html terminals, the dashboard's LCDs) dim at night as a real dashboard's do, and are never
 lifted over their own colour by the eye's adaptation to the dark cab; the gauges' backlight
 and the destination LED matrices (`led_glow`) are left as they are. A mod can also declare a
-material its own light outright - `[matl_glow] <texture> <value>` (openOMSI's own keyword, see
+material its own light outright - `[matl_glow] <texture> <value>` (openBus's own keyword, see
 docs/FORMATS.md): the texture is a greyscale mask of where it shines (the light is the
 material's own colour) and `value` is on this slider's scale, so `6` is as bright as its default
 and `20` brighter than its top; the slider does not change it. `mouse_sens` (mouse steering,
@@ -413,7 +413,7 @@ own cameras), `head_idle` (0..1, 0 by default: how far the view sways on its own
 rest breathes and shifts its weight, and 0 of it is exactly as OMSI; most of it is seen while
 the bus waits at a stop) and `head_idle_pace` (0.5..2: how fast that sway moves, 1 being the
 pace it is designed at), `collision_objects` (walls, poles and bridges stop the bus; off is OMSI's `no_collision`
-option and is taken from OMSI's options when openOMSI starts the first time), `graphics_api`
+option and is taken from OMSI's options when openBus starts the first time), `graphics_api`
 (`auto`, `vulkan`, `dx12` on Windows, `gl`, `angle` on Windows: which graphics interface the
 game asks first - with `auto` on Windows DirectX 12, then Vulkan, then OpenGL, then ANGLE;
 elsewhere Vulkan, then OpenGL; see *Graphics API* below), `ctrl_off` (game controllers switched off
@@ -430,7 +430,7 @@ OpenGL ES through Google's ANGLE on the card's DirectX 11 driver: for graphics c
 DirectX 12, Vulkan and OpenGL drivers are missing or broken (Intel HD Graphics 2000-4000, AMD
 Radeon HD 5000/6000). It is tried last, after the other three failed, and only when
 `libEGL.dll` and `libGLESv2.dll` (Google's ANGLE, BSD licence, with its Direct3D 11 renderer)
-are next to `openomsi.exe`; without them it is skipped (the log says so). The Windows package
+are next to `openbus.exe`; without them it is skipped (the log says so). The Windows package
 is to ship them, built from ANGLE's own source by
 [angle-openomsi](https://github.com/openOMSI-org/angle-openomsi); with them the log names the
 adapter `ANGLE (…Direct3D11…)` on the `Gl` backend.
@@ -583,7 +583,7 @@ Under **Seat position**, **Head pitch** adjusts the driver's neutral view angle 
 screens, and is included when taking offscreen screenshots. Manual looking and head tracking
 remain relative to this setting; **Reset the seat position** resets it along with the seat
 offsets. The seat set in the game menu is kept for each bus on its own (`seats.cfg` in the
-`.openomsi` folder): fitted to one bus, the others keep the views their `.bus` files give
+`.openbus` folder): fitted to one bus, the others keep the views their `.bus` files give
 (or the seat of the launcher's settings, for a bus never fitted), and resetting it puts
 that bus's views back as its file has them.
 
@@ -595,7 +595,7 @@ The choice is saved as `right_stick_look=0` (off) or `right_stick_look=1` (on) i
 
 ## Mods and the content folder
 
-The folder of the game binary (`dist/<platform>` in a build; beside `openOMSI.app` on macOS) is laid out like an OMSI 2
+The folder of the game binary (`dist/<platform>` in a build; beside `openBus.app` on macOS) is laid out like an OMSI 2
 installation - `Vehicles`, `maps`, `Sceneryobjects`, `Splines`, `Texture`, `Fonts`,
 `Plugins`, `TicketPacks`, `Drivers`, `Weather`, … - and is searched *before* the original
 folder (`omsi_cfg::content_roots`): whatever a mod puts there is found exactly as if it had
@@ -612,7 +612,7 @@ Installing a mod: the launcher's **Mods** page opens the system's folder / file 
 into place (OMSI-style folders anywhere inside are merged; a lone bus, map, object or
 spline folder is recognised by its `.bus` / `global.cfg` / `.sco` / `.sli` files and put
 under the right folder), or drop it into `Mods/` next to the binary and open the page.
-`openomsi-launcher --cli install '{"path":"/path/to/mod.7z"}'` and `--cli mods` do the same
+`openbus-launcher --cli install '{"path":"/path/to/mod.7z"}'` and `--cli mods` do the same
 from a shell. An installation is a background job: the archive's table of contents becomes
 a plan, the disk is checked for room, everything is unpacked into a staging folder on the
 content volume and moved into place in one step, and it can be cancelled and cleaned up at
@@ -670,7 +670,7 @@ air. `OMSI_DAY_AIR=haze,angstrom[,height,strat]` fixes the air for comparisons.
 ## Radio
 
 OMSI plays no music itself: a bus's radio only sets variables that radio plugins turn into
-sound. openOMSI plays internet radio for them, with no plugin needed.
+sound. openBus plays internet radio for them, with no plugin needed.
 
 **Which buses.** Every bus whose radio sets `Snd_Radio` (the cassette player of the stock
 SD200/SD202/NL and of many mods: it plays the first station) or `SndExt_Radio` (the radios
@@ -678,7 +678,7 @@ made for the Sound Extension plugin: station button *n* plays the *n*-th station
 knob `SndVol_Radio` sets how loud). Switch the radio on in the cockpit as in OMSI; the
 screen says which station plays and the song when the stream names it.
 
-**Your stations.** `~/.openomsi/radio.cfg` (on Windows `C:\Users\<you>\.openomsi\radio.cfg`)
+**Your stations.** `~/.openbus/radio.cfg` (on Windows `C:\Users\<you>\.openbus\radio.cfg`)
 is written with a few stations the first time the game starts. One station a line, the
 first line on the first button:
 
@@ -728,7 +728,7 @@ and then for a moment (a bridge, a tall building). With all three at 0 the strea
 untouched. They are `radio_speaker`, `radio_hiss` and `radio_dropouts` (0..1) in
 `settings.cfg`.
 
-**When nothing plays.** `~/.openomsi/game.log` says what happened:
+**When nothing plays.** `~/.openbus/game.log` says what happened:
 `radio: 23 stations` (the list), `radio: station 1 Radiozurnal (https://…)` (a button
 pressed), then `Radio 1: Radiozurnal - buffering …` and the song, or `no signal (…)` with
 the reason - mostly an address that is not a stream or a station that is down. No `radio:
@@ -748,7 +748,7 @@ Big maps are kept within memory by compressed textures, a texture budget
 and the video memory (`video_memory`), a timetable fleet read ahead and trimmed again, and tiles that give
 everything back when they unload: Ahlheim V5 at its main station with traffic, passengers
 and the timetable peaks at 1.93 GB instead of 8.75 GB (see `docs/ARCHITECTURE.md`,
-*Memory*). The game's log is `~/.openomsi/game.log` (the launcher's `launcher.log`
+*Memory*). The game's log is `~/.openbus/game.log` (the launcher's `launcher.log`
 beside it), and the first line of both is the build they were made from.
 
 ## Object editor
@@ -773,7 +773,7 @@ the mouse works the panel where it is over it and the cab everywhere else. Four 
 
 * **Variables**: the search lists the bus's script variables (`$` before the text: its string
   variables) with their values; a click puts one on the watch list at the top, which is kept
-  per bus in `~/.openomsi/devtools/<bus file>.watch`. A watched variable chosen can be **Set**
+  per bus in `~/.openbus/devtools/<bus file>.watch`. A watched variable chosen can be **Set**
   to a value once, or **Held** at it - written into the bus before its scripts run and after
   them, every frame, until *Let go* or until the panel closes.
 * **Overlays** over the picture: the paths and their points (with the entries and exits), the
@@ -816,7 +816,7 @@ panel has a yellow frame, and:
 * **Esc** (or Ctrl+Shift+M again) ends the editor and keeps the layout.
 
 A new panel has the shape of the mirror's glass in the model. The layout is kept per bus in
-`~/.openomsi/mirror_hud.cfg`. The setting `mirror_hud` (0 off, 1 the right mirror, 2 the left,
+`~/.openbus/mirror_hud.cfg`. The setting `mirror_hud` (0 off, 1 the right mirror, 2 the left,
 3 both) gives a bus with no layout of its own its first panels. The panels need the mirrors
 themselves to be drawn (`mirror_size` not 0); they are redrawn at the rate `mirror_refresh`
 sets, also when the glass is not in the view. With **Mirror panels every frame** (Settings →
@@ -914,18 +914,18 @@ switches it off, `OMSI_DEBUG_VAR_SYNC=<variable>` logs what arrives for one vari
 (its map, bus, objects, splines, AI vehicles and people from the content folder or archives,
 also a content folder inside the OMSI 2 folder) is listed with a SHA-256 per file and served
 over TCP on the session's port; a joining game fetches what it lacks before it loads the map
-and keeps the downloads for the next time (`~/.openomsi/lan-store`). Listing a big add-on map
+and keeps the downloads for the next time (`~/.openbus/lan-store`). Listing a big add-on map
 takes the host a while after it starts (Novi Sad, 27 000 files: 20 s on a fast computer); a joining game waits
 for it. Maps installed straight into the OMSI 2 folder are not passed on: both players need
 them.
 
 The host's mods are for playing the session, not for keeping: they travel encrypted (a key
 agreement of every connection's own, bound to the session, then ChaCha20-Poly1305), and the
-joining game never writes them to the disk in plain form. `~/.openomsi/lan-store` holds each
+joining game never writes them to the disk in plain form. `~/.openbus/lan-store` holds each
 file sealed with the store's key (a fresh nonce per file) and named by a keyed hash, and the
 game reads them decrypted into memory only; copying them out of the game's folders gives
 noise, and so does listening on the network. Both players need this version (an older game
-is told to update). Honestly, that is all it does: openOMSI is open source and the
+is told to update). Honestly, that is all it does: openBus is open source and the
 decryption runs on the player's own computer, so a changed build or a dump of the game's
 memory still gets the files, and the store's key lies on the same computer (sealed by
 Windows for the user's account, elsewhere a file only the user can read: obfuscation, not a
@@ -950,5 +950,5 @@ platform.
 Windows, macOS and Linux run the same code (wgpu, winit, cpal, std UDP);
 paths are resolved case-insensitively so Windows-style `\` references in mods work
 everywhere; settings live under `$HOME` / `%USERPROFILE%`. The same `cargo build --release`
-produces `openomsi.exe` / `openomsi`, and the scripts in `scripts/` build the launcher tools alongside it. Stopping a game from the launcher uses `WM_CLOSE` on Windows where it
+produces `openbus.exe` / `openbus`, and the scripts in `scripts/` build the launcher tools alongside it. Stopping a game from the launcher uses `WM_CLOSE` on Windows where it
 sends SIGTERM elsewhere.

@@ -112,7 +112,7 @@ function Servers() {
     const map = (i.map || '').replace(/\\/g, '/');
     if (map && s.maps?.some((m) => m.file.toLowerCase() === map.toLowerCase())) choose({ map });
     else if (map) toast(t('The server plays {}, which is not installed here: it is fetched from the server on joining.', [map]));
-    const web = /^(https?|wss?):\/\//.test(x.address) || x.address === 'openomsi';
+    const web = /^(https?|wss?):\/\//.test(x.address) || x.address === 'openbus';
     choose({ lan_mode: 'join', lan_addr: !web && i.reached_at ? i.reached_at : x.address, lan_map: i.map || '', ...serverJoined({ ...i, name: x.name || i.name }) });
     choose(allowedBus());
     toast(t('Joined {} - choose your bus and duty, then Start the duty', [x.name || i.name]), 'ok');
@@ -143,7 +143,7 @@ function Servers() {
                 ${i?.motd && html`<div class="dim small">${i.motd}</div>`}
               </div>
               <${Button} small kind="ghost" icon="refresh" title="Refresh" onClick=${() => ask(x.address)} />
-              ${x.address !== 'openomsi' && html`<${Button} small kind="ghost" icon="trash" title="Remove from the list" onClick=${() => save(list.filter((y) => y !== x))} />`}
+              ${x.address !== 'openbus' && html`<${Button} small kind="ghost" icon="trash" title="Remove from the list" onClick=${() => save(list.filter((y) => y !== x))} />`}
               <${Button} kind="primary" icon="play" label="Join" disabled=${!i} onClick=${() => join(x)} />
             </div></${Card}>`;
           })}
