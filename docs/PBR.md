@@ -7,7 +7,7 @@ map object or a spline without them looks exactly as it always did, and content 
 still works in the original OMSI 2 (which ignores the extra files).
 
 PBR maps are drawn with the **Enhanced** graphics (launcher → Settings → Graphics:
-`graphics=enhanced`), on the computer and on Android alike.
+`graphics=enhanced`).
 
 ## How maps are found
 

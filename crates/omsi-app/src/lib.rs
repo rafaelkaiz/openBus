@@ -5,11 +5,8 @@
 //! omsi --root ... --map ... --offscreen out.png --size 1600x900            # PNG
 //! ```
 //!
-//! The game is this library; `main.rs` calls [`run`], and on Android the NativeActivity
-//! calls `android_main` (see `android.rs`), which runs the launcher and the game in one
-//! window of one process. On an iPhone or an iPad the Swift app calls `openbus_ios_main`
-//! (see `ios.rs`); its launcher, and the Mac's Swift launcher, read and change what the
-//! launcher knows through `apple_bridge`.
+//! The game is this library; `main.rs` calls [`run`]. The Mac's Swift launcher reads and
+//! changes what the launcher knows through `apple_bridge`.
 
 mod admin;
 mod check;
@@ -21,15 +18,7 @@ mod head_idle;
 use omsi_input::headtrack;
 #[cfg(windows)]
 use omsi_xr::openxr;
-#[cfg(target_os = "android")]
-mod android;
-#[cfg(target_os = "android")]
-mod android_launcher;
-#[cfg(target_os = "ios")]
-mod ios;
-#[cfg(target_os = "ios")]
-mod apple;
-#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[cfg(target_os = "macos")]
 mod apple_bridge;
 mod platform;
 mod touch;
@@ -360,10 +349,6 @@ pub(crate) fn prepare(mut args: Args, bare: bool) -> Result<Option<(Args, Option
                     eprintln!("{text}");
                 } else {
                     fatal_dialog("openBus cannot start", &text);
-                }
-                if cfg!(any(target_os = "android", target_os = "ios")) {
-                    // (a phone's app is not ended from inside: back to the launcher)
-                    return Ok(None);
                 }
                 std::process::exit(1);
             }

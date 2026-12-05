@@ -138,7 +138,6 @@ impl SceneBase {
                     blend,
                     if fs == "fs_surface_depth" { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL },
                     fs != "fs_surface_depth",
-                    fs == "fs_enhanced",
                 ),
                 // Only cutouts and painted terrain keep their discard; opaque and blended
                 // materials retain early depth testing. (A blend that writes depth writes it
@@ -233,7 +232,7 @@ pub(crate) fn prepass(device: &wgpu::Device, scene: &SceneBase, msaa: u32, enhan
             fragment: Some(wgpu::FragmentState {
                 module: &scene.shader,
                 entry_point: Some(fragment),
-                targets: &if in_main { color_targets(HDR_FORMAT, None, wgpu::ColorWrites::empty(), false, false) } else { Vec::new() },
+                targets: &if in_main { color_targets(HDR_FORMAT, None, wgpu::ColorWrites::empty(), false) } else { Vec::new() },
                 compilation_options: Default::default(),
             }),
             multiview_mask: None,

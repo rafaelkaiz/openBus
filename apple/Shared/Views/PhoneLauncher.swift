@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// The launcher on a phone, as the phone launcher of the other systems lays it out
-/// (`launcher/ui/js/mobile/mobile.js`): a layout of its own for a landscape phone and a
-/// finger, not the desktop page made small. A rail of icons on the left; Drive is the bus
+/// The launcher in a small window: a layout of its own, not the desktop page made small. A rail of icons on the left; Drive is the bus
 /// turning on the left with the Start button over it and the duty as grouped rows on the
 /// right, each opening a full-screen sheet to choose from.
 struct PhoneLauncher: View {
@@ -468,9 +466,7 @@ struct PhoneSheetView: View {
             Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
             TextField("", text: $search, prompt: Text("Search buses").foregroundStyle(Theme.muted))
                 .textFieldStyle(.plain).font(.inter(15))
-                #if os(iOS)
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                #endif
+
         }
         .padding(.horizontal, 14).frame(height: 46)
         .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))

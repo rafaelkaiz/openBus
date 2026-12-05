@@ -441,29 +441,13 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
     var direct = vec3<f32>(0.0);
     if (enh.lights.w > 0.0 && max(enh.sun.r, enh.sun.g) > 1e-5) {
         var shadow = 0.0;
-        // (Enhanced+ without a traced shadow for the surface: the far map's as well, below -
-        // one call of it for both cases: two, each inlined, made the scene shader too big for
-        // Apple's M4 compiler, whose service crashed on every scene pipeline)
-        var far = false;
         if (glass && nl > 0.0) {
             // a pane lets nearly all of it through: the sun on it is its glint, for which one
             // compare says enough (the soft filter over a cab's windscreen, doors and side
             // windows was a millisecond of the frame)
             shadow = sun_shadow_hard(in.world, n);
-            far = camera.clouds.w > 1.5;
         } else if (nl > 0.0 || thin) {
-            // Enhanced+: the traced shadow where there is one for this surface
-            // (whose cut-out leaves and fences the shadow map holds alone: see `render_inner`)
-            let traced = rt_at(in.clip.xy, in.world);
             shadow = sun_shadow_soft(in.world, n, thin);
-            if (traced.w > 0.5 && traced.z >= 0.0) {
-                shadow = shadow * traced.z;
-            } else {
-                far = camera.clouds.w > 1.5 && traced.w < 0.5;
-            }
-        }
-        if (far) {
-            shadow = shadow * sun_shadow_far(in.world, n);
         }
         let e_sun = enh.sun.rgb * shadow;
         if (thin) {
@@ -643,25 +627,6 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
     }
     refl_f = refl_f * env_share;
     var reflection = select(vec3<f32>(0.0), env * refl_f, reflects);
-    // Enhanced+: traced instead (rough surfaces keep the probe, which is as good as a
-    // ray there): the windows, the chrome and the paint's clear coat mirror the real street
-    // round them - the coat as sharply as the glass, where it is polished (`coat_rough`)
-    let traced = camera.clouds.w > 1.5 && reflects && refl_rough < 0.75 && !capture;
-    if (traced) {
-        var w = dot(refl_f, vec3<f32>(0.2126, 0.7152, 0.0722)) * aer.a;
-        if (glass) {
-            w = w * smoothstep(0.0, 0.05, alpha);
-        } else if (mode > 1.5) {
-            // (a blended layer reflects only where it is there: a painted ground's brush mask)
-            w = w * clamp(alpha, 0.0, 1.0);
-        }
-        let rough_t = refl_rough;
-        if (w > 0.002) {
-            reflection = vec3<f32>(0.0);
-            rt_gbuf = vec4<f32>(n * w, w);
-            rt_aux = vec4<f32>(dist * w, rough_t * w, 0.0, w);
-        }
-    }
     // --- the lamps, the cabin light and what glows by itself
     // ([nomaplighting] objects are not lit by the map's lamps; light-mapped roads are, with
     // the tile light map on top)
@@ -690,7 +655,7 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
     // walls: a bus's windows and paint under a street lamp show the lit street, the ones on
     // an unlit road stay dark. (Not through the photo's structure: its bright rows are the
     // day's sky, which the lamps do not light.)
-    if ((reflective_env || glass) && !traced) {
+    if (reflective_env || glass) {
         let lit_round = lamp_ground * (1.0 - open);
         reflection = reflection + lit_round * refl_f * (1.0 - cab_view);
     }
@@ -784,11 +749,7 @@ fn shade_enhanced(in: FsIn, puddle_weight: ptr<function, vec2<f32>>, capture: bo
         let dm = i32(enh.debug.x);
         var dc = vec3<f32>(0.0);
         switch dm {
-            case 1: {
-                let tr = rt_at(in.clip.xy, in.world);
-                let sm = sun_shadow_soft(in.world, n, thin);
-                dc = select(vec3<f32>(sm), vec3<f32>(tr.z * sm, tr.z * sm, tr.z * 0.6 + 0.4), tr.w > 0.5 && tr.z >= 0.0);
-            }
+            case 1: { dc = vec3<f32>(sun_shadow_soft(in.world, n, thin)); }
             case 2: { dc = vec3<f32>(ao); }
             case 3: { dc = n * 0.5 + vec3<f32>(0.5); }
             case 4: { dc = vec3<f32>(aer.a); }

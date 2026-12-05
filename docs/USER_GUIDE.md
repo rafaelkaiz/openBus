@@ -50,7 +50,6 @@ Everything can also be given on the command line, which then skips both:
 | `--click x,y[,dx,dy]` | press (and drag) the cockpit switch at that pixel, offscreen |
 | `--season winter` (`autumn-late`, `spring-early`, …) / `--situation x.osn` / `--physics simple` | season override, a saved situation, the kinematic dynamics instead of the rigid body |
 | `--enhanced` / `--export-glb bus.glb` | the physically based renderer; write the bus as glTF (the launcher's preview) and quit |
-| `--enhanced-plus` | Enhanced+: the physically based renderer with ray-traced shadows, ambient occlusion and reflections |
 | `--menu` / `--no-menu` | the in-game start menu instead of the launcher (which a start without arguments opens), or neither |
 
 **Experimental passenger animation A/B test.** In the launcher open **Settings → Gameplay →
@@ -86,8 +85,8 @@ second (starter), **Shift+D** (drive), **.** (parking brake off), then throttle.
 whole start-up by itself (main switch, ignition, starter, gearbox to neutral); `--autostart`
 is the same thing for an offscreen run.
 
-**Updates.** (Not yet in the desktop launcher and the Android page: offering and installing an
-update was the game's old launcher window's, which is gone, and their update page is still to
+**Updates.** (Not yet in the desktop launcher: offering and installing an
+update was the game's old launcher window's, which is gone, and its update page is still to
 come - until then a new release is downloaded from the
 [latest release](https://github.com/rafaelkaiz/openBus/releases/latest) page. During a session the game
 still downloads a newer release and says so, as below.) When the launcher starts it asks
@@ -95,9 +94,7 @@ still downloads a newer release and says so, as below.) When the launcher starts
 and, when there is a newer one, offers it: **Update now** downloads it (checked against the
 SHA-256 GitHub lists), puts the new program in place of the old one and starts the launcher
 again - on Windows `openbus.exe` and `openbus-launcher.exe`, on macOS the `openBus.app`
-you started, on Linux the program files; mods, content and settings stay. On Android the
-system's installer asks "Do you want to update this app?"; Update replaces openBus and starts
-it again, Cancel leaves it as it was. Settings → General → Updates: look for updates at the start (on
+you started, on Linux the program files; mods, content and settings stay. Settings → General → Updates: look for updates at the start (on
 by default), install without asking (off by default), the update channel (Stable, the tested
 releases, by default; Beta, every new version before it is tested, for testers), Check now. A folder openBus cannot
 write to (Program Files, an app opened straight from Downloads on macOS) is reported with
@@ -133,9 +130,7 @@ computer, only a newer one. The project can also list a released version as brok
 (`release/health.json`); such a version goes back to the one before, or on to a fixed one, at
 the next start even when it starts well. A crash in the middle of a drive is not a broken
 start: nothing is changed then. The guard keeps its own record in `~/.openbus/guard/`
-(`guard.log`, `starts.json`, `bad-versions`). `OMSI_NO_GUARD=1` switches it off. On Android
-the next start after one that never reached the launcher looks for an update at once (the
-system's installer asks); going back is the system's business there.
+(`guard.log`, `starts.json`, `bad-versions`). `OMSI_NO_GUARD=1` switches it off.
 
 **Playing now.** While a session runs the game tells the project's counter (a Cloudflare
 Worker, `services/presence/`) every ten minutes that it is being played, and says goodbye
@@ -262,8 +257,7 @@ include it and its system is read-only: in Desktop Mode open Konsole and run
 (a password must be set first with `passwd`; when pacman complains about keys, run
 `sudo pacman-key --init` and `sudo pacman-key --populate archlinux holo` first; a SteamOS
 update can remove the package again, then run the same commands once more).
-On Android the same page shows in a web view over the game's window; iPhone, iPad and the Mac
-app have a launcher of their own (SwiftUI). The Drive page shows the chosen bus as a picture
+The Mac app has a launcher of its own (SwiftUI). The Drive page shows the chosen bus as a picture
 **drawn by the game's renderer** (the game program runs beside the launcher as its helper,
 `openbus --launcher-service`) - its model, paint, materials, reflections and shadows exactly
 as in the game, under the light of the chosen time and weather; drag on it to turn the bus,
@@ -359,7 +353,7 @@ lines, as in the game, whose default date is 1989-05-30.
 ## Settings, enhanced graphics, the navigator
 
 `~/.openbus/settings.cfg` (written by the launcher's settings page, or by hand) holds
-`msaa` (1/2/4/8; a count the GPU cannot do falls back to the next lower one, and Enhanced+ draws 8 at 4), `anisotropy`
+`msaa` (1/2/4/8; a count the GPU cannot do falls back to the next lower one), `anisotropy`
 (1..16), `ssao`, `shadows`, `shadow_size`, `shadow_blobs` (the models' `[isshadow]` shadow
 meshes, OMSI's flat blob under a vehicle, laid on the road its wheels stand on; off, only the
 sun shadow map shades under a vehicle), `navigator`, `ui_opacity` (how much of the interface's backgrounds shows - the navigator's, the
@@ -482,21 +476,8 @@ less of the GPU's time (on an M4 at 1080p about 0.8 ms of a frame). The camera e
 moment, with a camera's middle-tone contrast; street lamps are bright points with a little
 glare in clear air and wide halos in mist and rain.
 
-`graphics=enhanced_plus` (Enhanced+ in the launcher, `--enhanced-plus`) is Enhanced with
-hardware ray tracing, where the graphics card traces rays (Apple M3/M4 and newer, RTX and
-RDNA 2 cards and newer through Vulkan and Direct3D 12; elsewhere it draws as Enhanced, and
-should a driver refuse the ray tracing it falls back to Enhanced as well). Every solid mesh within
-420 m of the camera goes into an acceleration structure each frame, and the window's
-picture traces the sun's shadow per pixel (soft away from its caster, crisp at the
-contact; cut-out leaves and fences keep the shadow map, whose texels they need), the
-sky's occlusion within two metres, and reflections: wet roads, water, glass, envmapped
-and lacquered paint mirror what really stands around them, off the screen too, and the
-sky where nothing does. Its shadows, occlusion and reflections cannot be switched off
-apart. It shares Enhanced's tone curve, with the light a shade warmer and a light
-vignette.
-`OMSI_NO_RT=1` opens no ray queries, `OMSI_NO_RT_GRADE=1` leaves its grade out,
-`OMSI_RT_REFL_HALF=1` traces the reflections at half size, `OMSI_DEBUG_RT=n` (see
-`crates/omsi-render/src/rt.rs`) shows its buffers.
+openBus has no ray tracing: a settings file of an earlier build that says
+`graphics=enhanced_plus` (Enhanced+) is read as Enhanced.
 
 Vanilla, Vanilla+ and Enhanced reflect buses, buildings and scenery in wet road puddles
 when `reflections` is above 0, each using its own lighting. Depth-aware filtering softens the image;
@@ -664,7 +645,7 @@ haze. So one day is grey from morning to night, the next opens up after a foggy 
 an afternoon brings showers and a clear blue evening follows - each following from the day
 before (the model starts three days back), with the season's and the latitude's climate.
 It sets everything a weather sets - visibility, wind, temperature, rain or snow, the wet
-road - for every graphics mode; Enhanced and Enhanced+ also take its cloud amounts and its
+road - for every graphics mode; Enhanced also takes its cloud amounts and its
 air. `OMSI_DAY_AIR=haze,angstrom[,height,strat]` fixes the air for comparisons.
 
 ## Radio

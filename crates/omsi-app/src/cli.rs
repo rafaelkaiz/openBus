@@ -217,7 +217,7 @@ pub(crate) struct Args {
     pub(crate) clock_moved: Option<String>,
     /// The game starts at this device's date and time (`real_time::start_at_now`): a duty
     /// must not move the clock then. (A field, not a global: a second drive in the same
-    /// process - Android's launcher - starts from its own arguments.)
+    /// process starts from its own arguments.)
     #[arg(skip)]
     pub(crate) start_synced: bool,
     /// The world the duty start opened, for the session to go on with (see
@@ -262,11 +262,7 @@ pub(crate) struct Args {
     /// automatic exposure, a glow around real highlights and the PBR Neutral tone curve).
     #[arg(long)]
     pub(crate) enhanced: bool,
-    /// Enhanced+ graphics, as the settings' `graphics=enhanced_plus`: Enhanced with
-    /// ray-traced sun shadows, ambient occlusion and reflections (where the graphics card
-    /// can trace rays).
-    #[arg(long)]
-    pub(crate) enhanced_plus: bool,
+
     /// Skip the launcher and show the in-game start menu instead.
     #[arg(long)]
     pub(crate) menu: bool,

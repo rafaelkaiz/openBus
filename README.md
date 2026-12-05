@@ -43,7 +43,6 @@ the tested ones become stable releases, and the newest stable release is always 
 | Windows x64 / ARM64 | `openBus-<version>-windows-x64.zip` / `-windows-arm64.zip` - run `openbus.exe` |
 | macOS (Apple silicon / Intel) | `openBus-<version>-macos-arm64.zip` / `-macos-x64.zip` - open `openBus.app` |
 | Linux x64 / ARM64 | `openBus-<version>-linux-x64.zip` / `-linux-arm64.zip` - run `openbus` |
-| Android (arm64, 8.0+) | `openBus-<version>-android-arm64.apk` - see [docs/ANDROID.md](docs/ANDROID.md) |
 | Dedicated server | `openBus-<version>-server-linux-x64.zip` (also `-linux-arm64`, `-windows-x64`, `-windows-arm64`) - see [docs/SERVER.md](docs/SERVER.md) |
 
 Start the game, point the launcher to your OMSI 2 folder once, pick a map, a bus and a duty,
@@ -51,8 +50,7 @@ and drive. Mods go into the folder next to the game (or through the launcher's *
 page); the original installation is never written to.
 
 From 0.1.7 on the launcher updates itself: when a newer release is out it asks at the start
-and, with your yes, downloads it, replaces the program and starts again (on Android through
-the system's installer). Settings → General → Updates switches the check off or installs without
+and, with your yes, downloads it, replaces the program and starts again. Settings → General → Updates switches the check off or installs without
 asking.
 
 ## Installation
@@ -73,8 +71,6 @@ brings no game content of its own; it plays the original's maps, buses and mods.
      `xattr -dr com.apple.quarantine /path/to/openBus.app` once.
    * **Linux:** `./openbus` (run `chmod +x openbus` if it does not start). It needs a
      Vulkan or OpenGL driver (Mesa: `mesa-vulkan-drivers`, or your GPU vendor's driver).
-   * **Android:** see [docs/ANDROID.md](docs/ANDROID.md) - the OMSI 2 folder is copied onto the
-     phone first.
 3. **Point it at OMSI 2.** The launcher usually finds the installation by itself (Steam
    libraries, the usual folders). If not, open **Setup** and choose the OMSI 2 folder - the
    one with `Omsi.exe`, `maps` and `Vehicles` in it (the folder, or `Omsi.exe` itself) - and
@@ -130,10 +126,9 @@ pages live in [`docs/`](docs):
 | --- | --- |
 | [User guide](docs/USER_GUIDE.md) | running, controls, launcher, settings, mods, LAN play, debug switches |
 | [Virtual reality](docs/VR.md) | OpenXR setup, VR settings and controls on Windows |
-| [Android](docs/ANDROID.md) | the mobile version: install, touch controls, building the APK |
 | [Modding](docs/MODDING.md) | limits lifted for modders: more interior lights, larger textures, additions OMSI 2 ignores |
 | [PBR materials](docs/PBR.md) | normal, roughness, metalness and occlusion maps for mods |
-| [Building](docs/BUILDING.md) | building from source on macOS, Windows, Linux and Android |
+| [Building](docs/BUILDING.md) | building from source on macOS, Windows and Linux |
 | [Content formats](docs/FORMATS.md) | every OMSI 2 file format |
 | [Architecture](docs/ARCHITECTURE.md) | crates, threading, renderer, roadmap |
 | [Routes](docs/ROUTES.md) | how the original runs timetables, chrono, HOF, IBIS |
@@ -150,7 +145,6 @@ git clone https://github.com/rafaelkaiz/openBus.git && cd openBus
 scripts/build-macos.sh        # macOS   → dist/macos/openBus.app
 scripts\build-windows.cmd     # Windows → dist\windows\openbus.exe
 scripts/build-linux.sh        # Linux   → dist/linux/openbus
-scripts/build-android.sh      # Android → dist/android/openBus-<version>.apk
 scripts/build-server.sh       # server  → dist/server
 ```
 

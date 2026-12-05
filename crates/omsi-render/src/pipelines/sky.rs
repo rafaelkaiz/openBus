@@ -86,7 +86,7 @@ impl SkyBase {
             fragment: Some(wgpu::FragmentState {
                 module: &self.shader,
                 entry_point: Some(fs),
-                targets: &color_targets(f, None, wgpu::ColorWrites::COLOR, false, false),
+                targets: &color_targets(f, None, wgpu::ColorWrites::COLOR, false),
                 compilation_options: Default::default(),
             }),
             multiview_mask: None,

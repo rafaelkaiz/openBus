@@ -1177,7 +1177,7 @@ mod tests {
     /// graphics mode, and "Custom" once one of its values is changed.
     #[test]
     fn the_preset_is_recognised_in_every_mode() {
-        for mode in ["vanilla", "vanilla_plus", "enhanced", "enhanced_plus"] {
+        for mode in ["vanilla", "vanilla_plus", "enhanced"] {
             for (i, (_, preset)) in omsi_launcher_lib::graphics_presets_for(mode).into_iter().enumerate() {
                 let mut file = omsi_launcher_lib::settings_from_text(None);
                 omsi_launcher_lib::apply_graphics_profile(&preset, &mut file);

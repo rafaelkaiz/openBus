@@ -56,7 +56,7 @@ impl Renderer {
         // depth before cutouts/blends saved more hidden shading than the pass cost.
         let msaa_prepass = plan.msaa_prepass(self, f);
         let presurface_prefill = plan.presurface_prefill(self, f);
-        let parts = if presurface_prefill { 1 } else if !cfg!(any(target_os = "macos", target_os = "ios")) && main_bundles.len() >= 2 && !f.env.no_main_split {
+        let parts = if presurface_prefill { 1 } else if !cfg!(target_os = "macos") && main_bundles.len() >= 2 && !f.env.no_main_split {
             main_bundles.len().min(2)
         } else { 1 };
         let mut lead = (parts > 1).then(|| self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("main part") }));
@@ -195,22 +195,10 @@ impl Renderer {
                 resolve_target: None,
                 ops: wgpu::Operations { load: if first { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load }, store: wgpu::StoreOp::Store },
             }),
-            hdr.and_then(|h| h.gbuf.as_ref()).map(|g| wgpu::RenderPassColorAttachment {
-                view: g[0].0.as_ref().unwrap_or(&g[0].1),
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations { load: if first { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load }, store: wgpu::StoreOp::Store },
-            }),
-            hdr.and_then(|h| h.gbuf.as_ref()).map(|g| wgpu::RenderPassColorAttachment {
-                view: g[1].0.as_ref().unwrap_or(&g[1].1),
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations { load: if first { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load }, store: wgpu::StoreOp::Store },
-            }),
         ];
         let mut pass = part.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("main part"),
-            color_attachments: if part_colors[2].is_some() { &part_colors[..] } else if part_colors[1].is_some() { &part_colors[..2] } else { &part_colors[..1] },
+            color_attachments: if part_colors[1].is_some() { &part_colors[..] } else { &part_colors[..1] },
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: depth_view,
                 depth_ops: Some(wgpu::Operations { load: if first { depth_first } else { wgpu::LoadOp::Load }, store: wgpu::StoreOp::Store }),
@@ -262,22 +250,8 @@ impl Renderer {
                     },
                 },
             });
-        let gbuf_attachments = hdr.and_then(|h| h.gbuf.as_ref()).map(|g| {
-            g.each_ref().map(|(msaa, view)| {
-                Some(wgpu::RenderPassColorAttachment {
-                    view: msaa.as_ref().unwrap_or(view),
-                    depth_slice: None,
-                    resolve_target: msaa.as_ref().map(|_| view),
-                    ops: wgpu::Operations {
-                        load: if parts > 1 { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) },
-                        store: if msaa.is_some() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store },
-                    },
-                })
-            })
-        });
-        let [g0, g1] = gbuf_attachments.unwrap_or([None, None]);
-        let colors = [main_attachment, mask_attachment, g0, g1];
-        let colors = if colors[2].is_some() { &colors[..] } else if colors[1].is_some() { &colors[..2] } else { &colors[..1] };
+        let colors = [main_attachment, mask_attachment];
+        let colors = if colors[1].is_some() { &colors[..] } else { &colors[..1] };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("main"),
             // drawn with MSAA samples and resolved into the real target at the end

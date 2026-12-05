@@ -7,7 +7,7 @@ impl Renderer {
     // --- the post passes: glow, metering and adaptation, tone curve, FXAA
     pub(crate) fn encode_post(&mut self, encoder: &mut wgpu::CommandEncoder, scene: &Scene, f: &FrameCtx, puddles_on: bool, timers: &mut PassTimers) {
         let (width, height, lighting, dt) = (f.width, f.height, f.lighting, f.dt);
-        let (with_overlays, lead_view, rt_frame) = (f.with_overlays, f.lead_view, f.rt_frame);
+        let (with_overlays, lead_view) = (f.with_overlays, f.lead_view);
         let scene_view = f.scene_view();
         let overlays = &f.overlays;
         let secs = |tau: f32| {
@@ -47,12 +47,8 @@ impl Renderer {
             // there instead of being drawn burning: their halo shows, they don't bleach.
             // `Led glow`, 0 = not at all.)
             c: [m[0], m[5], self.tone.exposure.map(f32::exp).unwrap_or(1.0), lighting.led_glow * 10.0],
-            // Enhanced+: its grade, the vignette and the sharpening; both: the tone
-            // curve's contrast (post.wgsl `natural_tone`)
-            d: {
-                let contrast = tone_contrast(self.tone.exposure.unwrap_or(0.0));
-                if rt_frame && !f.env.no_rt_grade { [1.0, 0.08, 0.0, contrast] } else { [0.0, 0.0, 0.0, contrast] }
-            },
+            // the tone curve's contrast (post.wgsl `natural_tone`)
+            d: [0.0, 0.0, 0.0, tone_contrast(self.tone.exposure.unwrap_or(0.0))],
         };
         self.queue
             .write_buffer(&self.tone.post_buf, 0, bytemuck::bytes_of(&pu));

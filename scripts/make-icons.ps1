@@ -1,7 +1,7 @@
 # Draws the openBus icon and wordmark and writes every icon file the builds use:
-#   assets/icons/app/openbus{,-macos,-ios}.svg, openbus-256.png, openbus-512.png,
-#   openbus.ico, openbus.icns, launcher/ui/logo.svg, the Android launcher icons,
-#   the Apple AppIcon / AppLogo PNGs and the assets/logos/openbus-wordmark-*.svg files.
+#   assets/icons/app/openbus{,-macos}.svg, openbus-256.png, openbus-512.png,
+#   openbus.ico, openbus.icns, launcher/ui/logo.svg,
+#   the Mac AppIcon PNGs and the assets/logos/openbus-wordmark-*.svg files.
 # The artwork is a list of simple shapes, rendered both as SVG and (with GDI+) as PNG,
 # so it needs nothing but Windows PowerShell:  powershell -File scripts\make-icons.ps1
 $ErrorActionPreference = 'Stop'
@@ -223,20 +223,13 @@ function New-Wordmark($ink, $accent) {
 Write-Host 'openBus icons:'
 Save-Text 'assets/icons/app/openbus.svg'       (New-IconSvg $variants.win)
 Save-Text 'assets/icons/app/openbus-macos.svg' (New-IconSvg $variants.mac)
-Save-Text 'assets/icons/app/openbus-ios.svg'   (New-IconSvg $variants.ios)
 Save-Text 'launcher/ui/logo.svg'               (New-IconSvg $variants.win)
 Save-Bytes 'assets/icons/app/openbus-256.png' (Get-PngBytes $variants.win 256)
 Save-Bytes 'assets/icons/app/openbus-512.png' (Get-PngBytes $variants.win 512)
 Save-Bytes 'assets/icons/app/openbus.ico'     (New-Ico $variants.win @(256, 128, 64, 48, 32, 24, 16))
 Save-Bytes 'assets/icons/app/openbus.icns'    (New-Icns $variants.mac)
-foreach ($d in @{ mdpi=48; hdpi=72; xhdpi=96; xxhdpi=144; xxxhdpi=192 }.GetEnumerator()) {
-    Save-Bytes "android/res/mipmap-$($d.Key)/ic_launcher.png" (Get-PngBytes $variants.win $d.Value)
-}
 $set = 'apple/Resources/Assets.xcassets'
-Save-Bytes "$set/AppIcon.appiconset/ios-1024.png" (Get-PngBytes $variants.ios 1024 -Opaque)
 foreach ($s in 16, 32, 64, 128, 256, 512, 1024) { Save-Bytes "$set/AppIcon.appiconset/mac-$s.png" (Get-PngBytes $variants.mac $s) }
-Save-Bytes "$set/AppLogo.imageset/app-logo@2x.png" (Get-PngBytes $variants.ios 240)
-Save-Bytes "$set/AppLogo.imageset/app-logo@3x.png" (Get-PngBytes $variants.ios 360)
 Save-Text 'assets/logos/openbus-wordmark-dark.svg'       (New-Wordmark '#11151C' $C.accent)
 Save-Text 'assets/logos/openbus-wordmark-light.svg'      (New-Wordmark '#FFFFFF' $C.accent)
 Save-Text 'assets/logos/openbus-wordmark-mono-dark.svg'  (New-Wordmark '#11151C' '#11151C')

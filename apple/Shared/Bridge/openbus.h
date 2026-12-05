@@ -1,6 +1,4 @@
-// The game library's C functions the Swift app calls (crates/omsi-app/src/apple_bridge.rs,
-// crates/omsi-app/src/ios.rs). The functions the game calls back are Swift's own
-// (`@_cdecl`, apple/iOS/GameHost.swift).
+// The game library's C functions the Swift launcher calls (crates/omsi-app/src/apple_bridge.rs).
 
 #ifndef OPENBUS_H
 #define OPENBUS_H
@@ -20,11 +18,5 @@ int32_t openbus_preview_frame(uint32_t w, uint32_t h, uint8_t *out, size_t cap, 
 void openbus_preview_orbit(float dx, float dy);
 void openbus_preview_zoom(float k);
 
-#if defined(OPENBUS_IOS)
-/// The app's `main`: runs the game's event loop (UIKit's run loop), never returns.
-void openbus_ios_main(void);
-/// The scene is connected: the game may put its window on it.
-void openbus_ios_scene_ready(void);
-#endif
 
 #endif

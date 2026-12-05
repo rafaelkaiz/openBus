@@ -199,20 +199,6 @@ impl Renderer {
         }
     }
 
-    /// Rebuild without the ray tracing after a GPU error while it was on (see `rt_error`).
-    pub(crate) fn fall_back_without_ray_tracing(&mut self, scene: &mut Scene) {
-        log::error!("ray tracing failed on {}; Enhanced+ draws as Enhanced from now on", self.adapter_name);
-        let options = RenderOptions { ray_tracing: false, ..self.options };
-        RT_BUFFERS.store(false, std::sync::atomic::Ordering::Relaxed);
-        // (the meshes' shared pages stay on, as after the multisampling fallback below)
-        let mesh_pages = self.mesh_pages;
-        *self = Renderer { mesh_pages, ..self.rebuilt(options) };
-        scene.dirty = true;
-        scene.model_buf = None;
-        scene.params_buf = None;
-        scene.camera_bind_group = None;
-        scene.shadow_bind_group = None;
-    }
 
     /// Rebuild the pipelines and targets without multisampling after a GPU error with it.
     /// The scene's materials stay valid (the device hands out the same bind group layout
@@ -692,9 +678,7 @@ impl Renderer {
                 s.encode(&self.device, &self.queue, &mut enc.prepass, &ao.depth_view, vp_mat, f.ro, f.cam_rel);
             }
         }
-        if f.rt_frame {
-            self.encode_ray_tracing(&mut enc.prepass, scene, timers.set.as_ref(), &mut timers.timed);
-        }
+
         self.encode_sky_cube(&mut enc.prepass, scene, &f, probe_redraw, &mut timers);
         self.encode_probe(&mut enc.prepass, scene, probe_redraw, &mut timers);
         let main_parts = self.encode_main_pass(&mut enc.picture, scene, &f, &plan, &main_bundles, &mut timers);

@@ -317,14 +317,8 @@ impl Renderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 8,
-                    // (Enhanced+: the traced lighting, full size, in place of the SSAO)
                     resource: wgpu::BindingResource::TextureView(
-                        self.rt
-                            .as_ref()
-                            .and_then(|r| r.targets.as_ref())
-                            .map(|t| &t.out)
-                            .or(self.targets.ao.as_ref().map(|a| &a.blur_view))
-                            .unwrap_or(&self.white_texture.view),
+                        self.targets.ao.as_ref().map(|a| &a.blur_view).unwrap_or(&self.white_texture.view),
                     ),
                 },
                 wgpu::BindGroupEntry {

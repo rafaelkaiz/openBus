@@ -43,7 +43,6 @@ pub(super) fn options_pages(app: &App) -> Vec<Page> {
         pick("msaa", "Anti-aliasing", later),
         pick("render_scale", "Render scale", later),
         pick("anisotropy", "Anisotropic", later),
-        // (Enhanced+ traces its shadows, occlusion and reflections: always on there)
         switch_row(app, "shadows", "Sun shadows", "Enables/Disables shadows").filter(|_| shown("shadows")),
         pick("shadow_size", "Shadow map", later).filter(|_| shown("shadow_size")),
         switch_row(app, "ssao", "Ambient occlusion", later).filter(|_| shown("ssao")),
@@ -141,7 +140,7 @@ pub(super) fn options_pages(app: &App) -> Vec<Page> {
         pick("min_obj_size", "Small objects", later),
         pick("mirror_size", "Mirrors", later),
         pick("mirror_refresh", "Bus mirror refresh", "How often the mirrors are drawn: every frame, the street moves through them as smoothly as through the windscreen"),
-        pick("mirror_quality", "Mirror quality", "In Enhanced and Enhanced+: the mirrors shaded as the picture is, with its light and its sky, instead of the plain light").filter(|_| shown("mirror_quality")),
+        pick("mirror_quality", "Mirror quality", "In Enhanced: the mirrors shaded as the picture is, with its light and its sky, instead of the plain light").filter(|_| shown("mirror_quality")),
         switch_row(app, "mirror_hud_every_frame", "Mirror panels every frame", "The mirror panels in the cab (Ctrl+M) are drawn every frame, as in ETS2, instead of taking turns with the other mirrors"),
         pick("video_memory", "Video memory", later),
         switch_row(app, "texture_compression", "Compress textures on loading", later),
@@ -462,10 +461,8 @@ pub(super) fn pages_of(app: &App, kind: &ListKind) -> Option<(Vec<Page>, usize)>
 fn shown_in_mode(mode: &str, key: &str) -> bool {
     let mode = crate::settings::graphics_mode(mode);
     match key {
-        "shadows" | "ssao" => !matches!(mode, "vanilla" | "enhanced_plus"),
-        "shadow_size" | "shadow_casters" | "detail_textures" => mode != "vanilla",
-        "reflections" => mode != "enhanced_plus",
-        "night_brightness" | "led_glow" | "led_mips" | "mirror_quality" | "cloud_quality" => matches!(mode, "enhanced" | "enhanced_plus"),
+        "shadows" | "ssao" | "shadow_size" | "shadow_casters" | "detail_textures" => mode != "vanilla",
+        "night_brightness" | "led_glow" | "led_mips" | "mirror_quality" | "cloud_quality" => mode == "enhanced",
         _ => true,
     }
 }
@@ -511,7 +508,7 @@ mod tests {
         assert_eq!(shown("vanilla"), ["reflections", "msaa"]);
         assert_eq!(shown("vanilla_plus"), ["shadows", "shadow_size", "ssao", "shadow_casters", "detail_textures", "reflections", "msaa"]);
         assert_eq!(shown("enhanced"), keys);
-        assert_eq!(shown("Enhanced+"), ["shadow_size", "shadow_casters", "detail_textures", "night_brightness", "led_glow", "led_mips", "mirror_quality", "cloud_quality", "msaa"]);
+        assert_eq!(shown("Enhanced+"), keys);
     }
     #[test]
     fn the_running_sessions_mode_decides_what_it_forces() {
@@ -520,21 +517,17 @@ mod tests {
         let s = text_in_mode(file, "vanilla_plus");
         assert_eq!(s.graphics, "vanilla_plus");
         assert!(s.shadows && s.ssao && s.detail_textures && !s.classic());
-        let s = text_in_mode("graphics=enhanced_plus\nshadows=0\nssao=0\nreflections=0\n", "vanilla");
-        assert!(!s.ray_tracing() && !s.enhanced && !s.shadows && !s.ssao && s.reflections == 0.0);
-        let s = text_in_mode("graphics=vanilla\nshadows=0\n", "enhanced_plus");
-        assert!(s.ray_tracing() && s.enhanced && s.shadows && s.ssao && s.reflections == 1.0);
+        let s = text_in_mode("graphics=enhanced\nshadows=0\nssao=0\nreflections=0\n", "vanilla");
+        assert!(!s.enhanced && !s.shadows && !s.ssao && s.reflections == 0.0);
     }
 
     #[test]
     fn the_sessions_mode_comes_from_how_the_game_was_started() {
-        let session = |enhanced_plus, enhanced, classic| SessionSettings { enhanced_plus, enhanced, classic, ..Default::default() };
-        assert_eq!(mode_of_session(&session(false, false, true), "vanilla"), "vanilla");
-        assert_eq!(mode_of_session(&session(false, false, false), "vanilla_plus"), "vanilla_plus");
-        assert_eq!(mode_of_session(&session(false, true, false), "enhanced"), "enhanced");
-        assert_eq!(mode_of_session(&session(false, true, false), "enhanced_plus"), "enhanced_plus");
-        assert_eq!(mode_of_session(&session(false, true, false), "vanilla"), "enhanced");
-        assert_eq!(mode_of_session(&session(true, true, false), "vanilla"), "enhanced_plus");
-        assert_eq!(mode_of_session(&session(false, false, false), "enhanced"), "vanilla_plus");
+        let session = |enhanced, classic| SessionSettings { enhanced, classic, ..Default::default() };
+        assert_eq!(mode_of_session(&session(false, true), "vanilla"), "vanilla");
+        assert_eq!(mode_of_session(&session(false, false), "vanilla_plus"), "vanilla_plus");
+        assert_eq!(mode_of_session(&session(true, false), "enhanced"), "enhanced");
+        assert_eq!(mode_of_session(&session(true, false), "vanilla"), "enhanced");
+        assert_eq!(mode_of_session(&session(false, false), "enhanced"), "vanilla_plus");
     }
 }

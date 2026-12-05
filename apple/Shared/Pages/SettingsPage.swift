@@ -2,8 +2,7 @@ import SwiftUI
 
 /// The Settings page: the game's settings file (`settings.cfg`), every change saved at once,
 /// in the tabs and with the choices of the game's launcher (`launcher/pages.rs`). What a
-/// system cannot have is left out there (a window size on an iPhone, VR on a Mac, the
-/// updater of an App Store build).
+/// system cannot have is left out there (VR on a Mac, the updater of an App Store build).
 struct SettingsPage: View {
     @Environment(LauncherStore.self) private var store
     @State private var tab = "graphics"
@@ -11,8 +10,7 @@ struct SettingsPage: View {
     /// The page's width: two columns of cards where there is room for them.
     @State private var width: CGFloat = 1000
 
-    private var phone: Bool { store.platform == "ios" }
-    private var store_build: Bool { store.platform == "ios" }
+    private var store_build: Bool { false }
 
     var body: some View {
         PageScroll("Settings", subtitle: "Every change is saved at once; the game reads them when it starts.") {
@@ -74,20 +72,17 @@ struct SettingsPage: View {
     private var graphics: some View {
         let mode = store.setting("graphics")?.string ?? "vanilla_plus"
         let classic = mode == "vanilla"
-        let traced = mode == "enhanced_plus"
         let enhanced = mode.hasPrefix("enhanced")
         return Card("Graphics") {
-            SettingSelect(label: "Graphics", key: "graphics", options: [("vanilla", "Vanilla (as OMSI 2)"), ("vanilla_plus", "Vanilla+"), ("enhanced", "Enhanced"), ("enhanced_plus", "Enhanced+")])
+            SettingSelect(label: "Graphics", key: "graphics", options: [("vanilla", "Vanilla (as OMSI 2)"), ("vanilla_plus", "Vanilla+"), ("enhanced", "Enhanced")])
             PresetRow(mode: mode)
             SettingSelect(label: "Anti-aliasing", key: "msaa", options: [("1", "Off"), ("2", "2x MSAA"), ("4", "4x MSAA"), ("8", "8x MSAA")])
             SettingSelect(label: "Render scale", key: "render_scale", options: [("auto", "Auto"), ("1", "100%"), ("0.85", "85%"), ("0.75", "75%"), ("0.67", "67%"), ("0.5", "50%")])
             SettingSelect(label: "Anisotropic", key: "anisotropy", options: [("1", "Off"), ("2", "2x"), ("4", "4x"), ("8", "8x"), ("16", "16x")])
             if !classic {
                 SettingSelect(label: "Shadow map", key: "shadow_size", options: [("1024", "1024"), ("2048", "2048"), ("4096", "4096")])
-                if !traced {
-                    SettingToggle(label: "Ambient occlusion", key: "ssao", fallback: true)
-                    SettingToggle(label: "Sun shadows", key: "shadows", fallback: true)
-                }
+                SettingToggle(label: "Ambient occlusion", key: "ssao", fallback: true)
+                SettingToggle(label: "Sun shadows", key: "shadows", fallback: true)
                 SettingSelect(label: "Shadows cast by", key: "shadow_casters", options: [("all", "Every solid mesh"), ("omsi", "[shadow] meshes, as OMSI")])
                 SettingToggle(label: "Detail texturing up close", key: "detail_textures", fallback: true)
             }
@@ -97,7 +92,7 @@ struct SettingsPage: View {
                 SettingSlider(label: "LED mip strength", key: "led_mips", range: 0 ... 4, step: 0.05, fallback: 1.3) { $0 < 0.005 ? "Off" : String(format: "%.2f", $0) }
             }
             SettingToggle(label: "OMSI's shadow meshes (under vehicles)", key: "shadow_blobs", fallback: true)
-            if !traced { SettingSlider(label: "Reflection maps (paint, chrome, glass)", key: "reflections", range: 0 ... 1, step: 0.05, fallback: 1) { $0 < 0.005 ? "Off" : String(format: "%.0f%%", $0 * 100) } }
+            SettingSlider(label: "Reflection maps (paint, chrome, glass)", key: "reflections", range: 0 ... 1, step: 0.05, fallback: 1) { $0 < 0.005 ? "Off" : String(format: "%.0f%%", $0 * 100) }
             SettingToggle(label: "Clouds", key: "clouds", fallback: true)
             if enhanced && store.flag("clouds", true) {
                 SettingSelect(label: "Cloud quality", key: "cloud_quality", options: [("high", "High"), ("low", "Low")])
@@ -109,12 +104,10 @@ struct SettingsPage: View {
 
     private var display: some View {
         Card("Display") {
-            if !phone {
-                SettingToggle(label: "Fullscreen", key: "fullscreen")
-                SettingSelect(label: "Window size", key: "resolution", options: [("auto", "Automatic"), ("1280x720", "1280 x 720"), ("1600x900", "1600 x 900"), ("1920x1080", "1920 x 1080"), ("1920x1200", "1920 x 1200"), ("2560x1440", "2560 x 1440"), ("3840x2160", "3840 x 2160")])
-                SettingToggle(label: "V-sync", key: "vsync", fallback: true)
-            }
-            SettingSelect(label: "Frame limit", key: "max_fps", options: phone ? [("0", "Screen refresh rate"), ("30", "30 fps"), ("45", "45 fps"), ("60", "60 fps"), ("120", "120 fps (ProMotion)")] : [("0", "Screen refresh rate"), ("30", "30 fps"), ("45", "45 fps"), ("60", "60 fps"), ("120", "120 fps"), ("144", "144 fps"), ("1000", "Unlimited")])
+            SettingToggle(label: "Fullscreen", key: "fullscreen")
+            SettingSelect(label: "Window size", key: "resolution", options: [("auto", "Automatic"), ("1280x720", "1280 x 720"), ("1600x900", "1600 x 900"), ("1920x1080", "1920 x 1080"), ("1920x1200", "1920 x 1200"), ("2560x1440", "2560 x 1440"), ("3840x2160", "3840 x 2160")])
+            SettingToggle(label: "V-sync", key: "vsync", fallback: true)
+            SettingSelect(label: "Frame limit", key: "max_fps", options: [("0", "Screen refresh rate"), ("30", "30 fps"), ("45", "45 fps"), ("60", "60 fps"), ("120", "120 fps"), ("144", "144 fps"), ("1000", "Unlimited")])
             SectionTitle("World & memory").padding(.top, 8)
             SettingSelect(label: "View distance", key: "view_distance", options: [("auto", "Default (1200 m)"), ("600", "600 m - fastest"), ("900", "900 m"), ("1200", "1200 m"), ("1500", "1500 m"), ("2000", "2000 m"), ("2500", "2500 m")])
             SettingSelect(label: "Object distance", key: "max_obj_dist", options: [("auto", "Automatic"), ("500", "500 m"), ("750", "750 m"), ("900", "900 m"), ("1500", "1500 m"), ("3000", "3000 m")])
@@ -132,20 +125,15 @@ struct SettingsPage: View {
     // --- driving ---------------------------------------------------------------------------
 
     private var driving: some View {
-        Card(phone ? "Touch & keyboard" : "Keyboard & mouse") {
-            if phone {
-                SettingSelect(label: "Door buttons", key: "touch_door_mode", options: [("standard", "Standard (physical doors)"), ("direct", "Direct OMSI triggers")])
-            }
+        Card("Keyboard & mouse") {
             SettingSelect(label: "Driving keys", key: "drive_keys", options: [("omsi", "Custom controls (Controls page)"), ("simple", "W A S D + arrows"), ("wasd", "W A S D only"), ("arrows", "Arrow keys only")])
             SettingToggle(label: "Steering linearity (keys at OMSI's steady pace)", key: "steering_linear")
             SettingToggle(label: "Old Steering (the wheel stays, turn it back yourself)", key: "old_steering")
             SettingToggle(label: "Dynamic steering (slower keys at speed, OMSI's redSteerSpd)", key: "red_steer_spd")
-            if !phone {
-                SettingSlider(label: "Mouse steering sensitivity (O)", key: "mouse_sens", range: 0.1 ... 3, step: 0.05, fallback: 1) { abs($0 - 1) < 0.01 ? "OMSI" : "\(Int($0 * 100))%" }
-                SettingToggle(label: "Smooth mouse steering", key: "mouse_smooth")
-                SettingToggle(label: "Hold the cursor while the mouse steers", key: "mouse_hold")
-                SettingToggle(label: "A right click ends the mouse steering (as in OMSI)", key: "mouse_right_off")
-            }
+            SettingSlider(label: "Mouse steering sensitivity (O)", key: "mouse_sens", range: 0.1 ... 3, step: 0.05, fallback: 1) { abs($0 - 1) < 0.01 ? "OMSI" : "\(Int($0 * 100))%" }
+            SettingToggle(label: "Smooth mouse steering", key: "mouse_smooth")
+            SettingToggle(label: "Hold the cursor while the mouse steers", key: "mouse_hold")
+            SettingToggle(label: "A right click ends the mouse steering (as in OMSI)", key: "mouse_right_off")
             SettingToggle(label: "Indicators cancel themselves (as the bus's script does)", key: "blinker_cancel")
             SettingToggle(label: "The keyboard brake stays on until the throttle (as in OMSI)", key: "brake_hold")
             SettingToggle(label: "Automatic clutch (manual gearboxes)", key: "auto_clutch")
@@ -184,10 +172,8 @@ struct SettingsPage: View {
             SettingToggle(label: "Head moves with the bus", key: "head_movement", fallback: true)
             SettingToggle(label: "Camera glides between viewpoints", key: "driverview_smooth", fallback: true)
             SettingToggle(label: "Driver's hands in the cab view", key: "hands_in_cab", fallback: true)
-            if !phone {
-                SettingToggle(label: "Right mouse button turns the view, Shift+right zooms", key: "alt_view")
-                SettingToggle(label: "Precision mouse zoom", key: "precision_zoom")
-            }
+            SettingToggle(label: "Right mouse button turns the view, Shift+right zooms", key: "alt_view")
+            SettingToggle(label: "Precision mouse zoom", key: "precision_zoom")
         }
     }
 
@@ -195,17 +181,15 @@ struct SettingsPage: View {
         Card("Outside views") {
             SettingToggle(label: "Camera collisions (outside view)", key: "camera_collision", fallback: true)
             SettingToggle(label: "Driver at the wheel (outside views)", key: "driver", fallback: true)
-            if !phone {
-                SectionTitle("Head tracking").padding(.top, 8)
-                SettingToggle(label: "Head tracking (native TrackIR / OpenTrack)", key: "head_tracking", fallback: true)
-                SettingToggle(label: "Invert yaw", key: "head_tracking_invert_yaw")
-                SettingToggle(label: "Invert pitch", key: "head_tracking_invert_pitch")
-                SettingToggle(label: "Invert roll", key: "head_tracking_invert_roll")
-                SectionTitle("Triple screen").padding(.top, 8)
-                SettingToggle(label: "Three screen projections", key: "triple_screen")
-                SettingToggle(label: "Span three monitors at startup", key: "triple_span", fallback: true)
-                SettingToggle(label: "HUD on centre screen", key: "triple_hud_center", fallback: true)
-            }
+            SectionTitle("Head tracking").padding(.top, 8)
+            SettingToggle(label: "Head tracking (native TrackIR / OpenTrack)", key: "head_tracking", fallback: true)
+            SettingToggle(label: "Invert yaw", key: "head_tracking_invert_yaw")
+            SettingToggle(label: "Invert pitch", key: "head_tracking_invert_pitch")
+            SettingToggle(label: "Invert roll", key: "head_tracking_invert_roll")
+            SectionTitle("Triple screen").padding(.top, 8)
+            SettingToggle(label: "Three screen projections", key: "triple_screen")
+            SettingToggle(label: "Span three monitors at startup", key: "triple_span", fallback: true)
+            SettingToggle(label: "HUD on centre screen", key: "triple_hud_center", fallback: true)
         }
     }
 
@@ -262,13 +246,11 @@ struct SettingsPage: View {
             if !languages.isEmpty {
                 SettingSelect(label: "Language", key: "language", options: languages)
             }
-            if !phone {
-                SettingToggle(label: "The launcher rests while a game runs", key: "launcher_rest", fallback: true)
-                SettingToggle(label: "Discord Rich Presence", key: "discord_status", fallback: true)
-            }
+            SettingToggle(label: "The launcher rests while a game runs", key: "launcher_rest", fallback: true)
+            SettingToggle(label: "Discord Rich Presence", key: "discord_status", fallback: true)
             SettingSlider(label: "Game interface size", key: "ui_scale", range: 0.5 ... 2, step: 0.05, fallback: 1) { "\(Int($0 * 100))%" }
             SettingSlider(label: "Interface opacity", key: "ui_opacity", range: 0.2 ... 1, step: 0.05, fallback: 0.85) { "\(Int($0 * 100))%" }
-            if !phone { SettingToggle(label: "Name of the button under the mouse", key: "tooltips", fallback: true) }
+            SettingToggle(label: "Name of the button under the mouse", key: "tooltips", fallback: true)
             SettingToggle(label: "Frame rate in the corner", key: "show_fps")
             SettingSelect(label: "Performance details", key: "perf_overlay", options: [("off", "Off"), ("compact", "Compact"), ("detailed", "Detailed")])
             SettingToggle(label: "Notes in the top-left corner", key: "notes", fallback: true)

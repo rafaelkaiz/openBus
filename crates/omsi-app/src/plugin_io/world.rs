@@ -289,7 +289,6 @@ pub(crate) fn settings(app: &App) -> Vec<(&'static str, op::InfoValue)> {
         ("time_sync", Bool(s.time_sync)),
         ("people", Num(s.pax_density as f64)),
         ("units", Text("metric".into())),
-        ("mobile", Bool(crate::platform::MOBILE)),
         ("vr", Bool(app.vr_active())),
     ]
 }

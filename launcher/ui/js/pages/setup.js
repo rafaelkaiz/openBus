@@ -3,7 +3,7 @@
 import { html, useState } from '../../vendor/preact-htm.js';
 import { S, useStore, set, toast } from '../store.js';
 import { t } from '../i18n.js';
-import { call, onPhone } from '../api.js';
+import { call } from '../api.js';
 import { Button, Card, Field, Input, Notice, PageHead } from '../ui.js';
 import { loadContent } from '../data.js';
 
@@ -43,11 +43,7 @@ export function SetupPage() {
       ${!b.root && html`<${Notice} kind="warn">${b.root_error || t('OMSI 2 was not found. Choose its folder below.')}</${Notice}>`}
       <${Card} title="Folders">
         <div class="stack">
-          ${onPhone
-            ? html`<${Field} label="OMSI 2 folder" help="Copy the whole OMSI 2 folder (with Omsi.exe, maps and Vehicles) from a computer into openBus/OMSI 2 in the phone's internal storage; it is found there by itself.">
-                <${Input} value=${root} placeholder=${b.root || '/storage/emulated/0/openBus/OMSI 2'} onInput=${setRoot} />
-              </${Field}>`
-            : html`<${Field} label="OMSI 2 folder" help="The folder with Omsi.exe, maps and Vehicles. Left empty, the usual places are searched (Steam libraries, Wine bottles).">
+          ${html`<${Field} label="OMSI 2 folder" help="The folder with Omsi.exe, maps and Vehicles. Left empty, the usual places are searched (Steam libraries, Wine bottles).">
                 <div class="row"><div class="grow"><${Input} value=${root} placeholder=${b.root || 'Automatic'} onInput=${setRoot} /></div><${Button} icon="folder" label="Browse…" onClick=${() => browse('pick_folder', 'Choose the OMSI 2 folder', setRoot)} /></div>
               </${Field}>
               <${Field} label="Game program" help="The openbus program the duties start. Left empty, the one beside the launcher.">

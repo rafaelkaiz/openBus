@@ -586,7 +586,7 @@ impl Renderer {
             // mirror pictures a frame recorded some 1.5 ms of bundles each.
             let kept = f.with_overlays && f.projection.is_none() && !f.second_eye;
             let mirror = (!f.with_overlays && !f.second_eye).then_some(f.exclude_texture).flatten();
-            let mode = (f.enhanced, f.reflection_frame, format, self.options.msaa, rt_gbuf());
+            let mode = (f.enhanced, f.reflection_frame, format, self.options.msaa);
             let chunks = bundle_chunks(self.encoding_pool.as_ref(), batches);
             let mut reuse: Vec<Option<wgpu::RenderBundle>> = vec![None; chunks.len()];
             let mirrors = self.history.mirror_bundles.borrow();

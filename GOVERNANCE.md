@@ -17,7 +17,7 @@ codebase was created by usonskyyyy and is developed by the openOMSI-org contribu
 
 1. Every change, a maintainer's included, goes through a pull request: nobody pushes to `main`
    directly.
-2. Each pull request gets test builds for Windows, macOS, Linux and Android (linked in a
+2. Each pull request gets test builds for Windows, macOS and Linux (linked in a
    comment), so it can be tried before it is merged.
 3. It is merged when its checks are green and **one maintainer other than the author** has
    approved it, with every review conversation resolved. A red check is fixed before merging,
@@ -38,7 +38,7 @@ players get stable releases only (see [docs/VERSIONING.md](docs/VERSIONING.md)).
 promotes a beta, about once a week, when:
 
 * it has been on the Beta channel for a few days, or testers have tried it on the platforms
-  it changes (Windows, macOS, Linux, Android);
+  it changes (Windows, macOS, Linux);
 * no regression found in it is still open;
 * `CHANGELOG.md` has its section, and says so when online play needs the new version on
   every computer;

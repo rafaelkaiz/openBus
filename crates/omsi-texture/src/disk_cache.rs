@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const MAGIC: &[u8; 4] = b"OOTC";
 pub const FORMAT_VERSION: u32 = 1;
 const BUILD: &str = env!("TEXTURE_SOURCE_HASH");
-pub const DEFAULT_CAP: u64 = if cfg!(any(target_os = "ios", target_os = "android")) { 512 << 20 } else { 2 << 30 };
+pub const DEFAULT_CAP: u64 = 2 << 30;
 const MAX_ENTRY: u64 = 1 << 30;
 const TOUCH_AFTER: Duration = Duration::from_secs(3600);
 const STALE_TEMP: Duration = Duration::from_secs(600);
@@ -62,10 +62,6 @@ impl DiskCache {
             .get_or_init(|| {
                 if omsi_cfg::flags::OMSI_NO_TEXTURE_CACHE.is_set() {
                     return None;
-                }
-                if cfg!(target_os = "ios") {
-                    let container = PathBuf::from(std::env::var_os("OPENBUS_CONTAINER")?);
-                    return container.is_absolute().then(|| DiskCache::new(container.join("Library").join("Caches").join("textures"), DEFAULT_CAP));
                 }
                 let home = PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?);
                 home.is_absolute().then(|| DiskCache::new(home.join(".openbus").join("cache").join("textures"), DEFAULT_CAP))

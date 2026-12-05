@@ -224,10 +224,6 @@ struct InputField: View {
             .frame(minHeight: 36)
             .fieldBackground()
             .onSubmit(onSubmit)
-            #if os(iOS)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            #endif
     }
 }
 
@@ -409,10 +405,6 @@ struct SearchField: View {
                 .textFieldStyle(.plain)
                 .font(.inter(14))
                 .foregroundStyle(Theme.text)
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                #endif
             if !text.isEmpty {
                 Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted) }.buttonStyle(.plain)
             }

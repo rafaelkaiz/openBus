@@ -174,18 +174,17 @@ fn a_smoke_sprite_carries_its_spin_ground_and_z_offset() {
 }
 
 /// The launcher's preview (`RenderOptions::preview_only`) makes no enhanced pipeline,
-/// reflection probe, ray tracer or cloud noise, its camera group leaves the enhanced
-/// textures out, and it draws a frame with that group.
+/// reflection probe or cloud noise, its camera group leaves the enhanced textures out, and
+/// it draws a frame with that group.
 #[test]
-fn launcher_preview_initializes_without_enhanced_or_ray_tracing_resources() {
+fn launcher_preview_initializes_without_enhanced_resources() {
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
     descriptor.backends = wgpu::Backends::NOOP;
     descriptor.backend_options.noop = wgpu::NoopBackendOptions { enable: true };
     let instance = wgpu::Instance::new(descriptor);
-    let mut renderer = pollster::block_on(Renderer::new_with(&instance, None, Some(wgpu::TextureFormat::Rgba8UnormSrgb), RenderOptions { msaa: 1, preview_only: true, no_enhanced: true, ray_tracing: false, ..Default::default() })).unwrap();
+    let mut renderer = pollster::block_on(Renderer::new_with(&instance, None, Some(wgpu::TextureFormat::Rgba8UnormSrgb), RenderOptions { msaa: 1, preview_only: true, no_enhanced: true, ..Default::default() })).unwrap();
     assert!(renderer.hdr_pass.is_none());
     assert!(renderer.tone.probe.is_none());
-    assert!(renderer.rt.is_none());
     assert!(renderer.sky.cloud_shape_cpu.is_empty());
     let bindings: Vec<u32> = camera_layout_entries(ArrayPath::Storage, true).into_iter().map(|e| e.binding).collect();
     for binding in ENHANCED_CAMERA_TEXTURES {
@@ -480,9 +479,9 @@ fn render_scale_auto_keeps_ordinary_windows_sharp() {
     // the default window and a 2560x1080 screen are drawn at full size
     assert_eq!(scene_scale_for(0.0, 1600, 900), 1.0);
     assert_eq!(scene_scale_for(0.0, 2560, 1080), 1.0);
-    // Mac/Android cap this at 2.8 million pixels; desktops keep it at full size.
+    // a Mac caps this at 2.8 million pixels; desktops keep it at full size.
     let s = scene_scale_for(0.0, 3200, 1800);
-    if cfg!(target_os = "macos") || cfg!(target_os = "android") {
+    if cfg!(target_os = "macos") {
         assert!((s - 0.697).abs() < 0.01, "{s}");
         assert!((3200.0 * s * 1800.0 * s - AUTO_SCALE_PIXELS).abs() < 1.0);
     } else {
@@ -490,10 +489,10 @@ fn render_scale_auto_keeps_ordinary_windows_sharp() {
     }
     // never below half size
     assert_eq!(scene_scale_for(0.0, 16384, 16384), 0.5);
-    // what is asked for, within 0.5..1 - on a Mac or a phone a scale over the pixel
+    // what is asked for, within 0.5..1 - on a Mac a scale over the pixel
     // budget is capped like the automatic one
     let s = scene_scale_for(0.75, 3200, 1800);
-    if cfg!(target_os = "macos") || cfg!(target_os = "android") {
+    if cfg!(target_os = "macos") {
         assert!((s - 0.697).abs() < 0.01, "{s}");
         assert!((3200.0 * s * 1800.0 * s - AUTO_SCALE_PIXELS).abs() < 1.0);
     } else {
@@ -605,12 +604,6 @@ fn shaders_validate_and_match_the_uniforms() {
         ("mip", include_str!("../mip.wgsl").to_string()),
         ("xr_ui", include_str!("../xr_ui.wgsl").to_string()),
         ("lamp sight", include_str!("../lamp_sight.wgsl").to_string()),
-        // Enhanced+: the scene's pass with its reflection targets, the ray tracing
-        ("scene (Enhanced+)", scene_shader_source(false).replace("//RT ", "")),
-        ("ray-traced lighting", rt::lighting_source()),
-        ("ray-traced reflections", rt::reflect_source()),
-        ("texture means", include_str!("../rt_avg.wgsl").to_string()),
-        ("rt texture coordinates", include_str!("../rt_uv.wgsl").to_string()),
     ];
     let sizes: &[(&str, usize)] = &[
         ("Enhanced", std::mem::size_of::<EnhancedUniform>()),
@@ -623,8 +616,6 @@ fn shaders_validate_and_match_the_uniforms() {
         ("PointLight", std::mem::size_of::<GpuPointLight>()),
         ("Camera", std::mem::size_of::<CameraUniform>()),
         ("MaterialParams", std::mem::size_of::<MaterialUniform>()),
-        ("RtParams", rt::PARAMS_SIZE),
-        ("Record", rt::RECORD_SIZE),
     ];
     let mut checked = std::collections::HashSet::new();
     for (name, src) in &modules {

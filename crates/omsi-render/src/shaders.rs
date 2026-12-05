@@ -46,15 +46,15 @@ mod tests {
     /// The assembled modules are byte for byte the single files they were cut from (sizes
     /// and hashes taken of `shader.wgsl` and `enhanced.wgsl` before the cut, updated for
     /// 0.2.30's capped surface pull and the Vanilla/transparency fixes in both modules,
-    /// 0.2.42's night sphere map and lacquer, people lit as bodies, not leaves, the far
-    /// map's shadow where no traced one is found, 0.2.51's clear coat that stays sharp on
-    /// lacquer, and the draw order's depth step of a surface lying on another of its object).
+    /// 0.2.42's night sphere map and lacquer, people lit as bodies, not leaves, 0.2.51's
+    /// clear coat that stays sharp on lacquer, the draw order's depth step of a surface lying
+    /// on another of its object, and openBus without the ray tracing).
     /// (with Unix line ends: a Windows checkout may turn the parts' into CRLF, as it did the
     /// single files', and the 0.2.31 release's Windows test failed on that alone)
     #[test]
     fn assembled_shaders_are_the_old_files() {
         let (scene, enhanced) = (super::SCENE.replace("\r\n", "\n"), super::ENHANCED.replace("\r\n", "\n"));
-        assert_eq!((scene.len(), fnv1a(&scene)), (122_886, 0x7b87_6a25_41ca_0d04));
-        assert_eq!((enhanced.len(), fnv1a(&enhanced)), (86_700, 0xd9dd_2a5d_5270_0650));
+        assert_eq!((scene.len(), fnv1a(&scene)), (121_381, 0x7c5e_8c4e_fb7e_5aeb));
+        assert_eq!((enhanced.len(), fnv1a(&enhanced)), (83_148, 0xed70_8453_6c59_b48f));
     }
 }

@@ -1,19 +1,17 @@
 #!/bin/sh
-# openBus for iPhone, iPad and Mac: the game library (Rust) and the Swift app around it
+# openBus for the Mac: the game library (Rust) and the Swift launcher around it
 # (apple/, an Xcode project made by XcodeGen from apple/project.yml). Needs Xcode, Rust
 # (https://rustup.rs) and XcodeGen (brew install xcodegen).
 #
 #   scripts/build-apple.sh project                 the Xcode project (apple/openBus.xcodeproj)
-#   scripts/build-apple.sh rust ios|ios-sim|macos  the game library (and on a Mac the game program)
-#   scripts/build-apple.sh sim [device]            build for the iOS Simulator, install, start
+#   scripts/build-apple.sh rust macos              the game library and the game program
 #   scripts/build-apple.sh mac                     dist/apple/openBus.app (signed when a team is set)
-#   scripts/build-apple.sh ipa                     dist/apple/openBus.ipa (an App Store build)
 #   scripts/build-apple.sh mac-store               dist/apple/openBus.pkg (the Mac App Store)
 #   scripts/build-apple.sh shots <out> WxH [pages] the Swift launcher's pages as PNG files
 #
 # Signing: OPENBUS_TEAM_ID (the Apple Developer team), and for the App Store / notarising
 # an App Store Connect API key: OPENBUS_ASC_KEY_ID, OPENBUS_ASC_ISSUER, OPENBUS_ASC_KEY
-# (the .p8 file). Without a team the apps are built unsigned (the Simulator needs none).
+# (the .p8 file). Without a team the app is built unsigned.
 # OPENBUS_RUST_TARGET is cargo's target folder (default: target); OPENBUS_MAC_ARCHS the
 # Mac's architectures ("arm64 x86_64" for a release; the Mac's own by default).
 set -eu
@@ -38,14 +36,6 @@ cargo_flags() {
 
 rust() {
     case "$1" in
-    ios)
-        rustup target add aarch64-apple-ios >/dev/null
-        IPHONEOS_DEPLOYMENT_TARGET=18.0 cargo rustc --locked $(cargo_flags) --manifest-path "$root/crates/omsi-app/Cargo.toml" --lib --crate-type staticlib --target aarch64-apple-ios
-        ;;
-    ios-sim)
-        rustup target add aarch64-apple-ios-sim >/dev/null
-        IPHONEOS_DEPLOYMENT_TARGET=18.0 cargo rustc --locked $(cargo_flags) --manifest-path "$root/crates/omsi-app/Cargo.toml" --lib --crate-type staticlib --target aarch64-apple-ios-sim
-        ;;
     macos)
         archs="${OPENBUS_MAC_ARCHS:-$(uname -m)}"
         libs=""
@@ -73,7 +63,7 @@ rust() {
         lipo -create $launchers -output "$out/openbus-launcher"
         ;;
     *)
-        echo "rust: ios, ios-sim or macos" >&2
+        echo "rust: macos" >&2
         exit 2
         ;;
     esac
@@ -83,8 +73,6 @@ rust() {
 rust_for_xcode() {
     [ "${OPENBUS_SKIP_RUST:-}" = 1 ] && exit 0
     case "${PLATFORM_NAME:-}" in
-    iphoneos) rust ios ;;
-    iphonesimulator) rust ios-sim ;;
     macosx) rust macos ;;
     *) echo "unknown platform ${PLATFORM_NAME:-}" >&2; exit 2 ;;
     esac
@@ -122,17 +110,6 @@ xcb() {
     xcodebuild -project "$apple/openBus.xcodeproj" OPENBUS_RUST_TARGET="$target_dir" OPENBUS_RUST_PROFILE="$profile" "$@"
 }
 
-sim() {
-    device="${1:-iPhone 17 Pro}"
-    rust ios-sim
-    project
-    xcb -scheme openBus-iOS -configuration Release -sdk iphonesimulator -destination "platform=iOS Simulator,name=$device" \
-        -derivedDataPath "$dist/derived" OPENBUS_SKIP_RUST=1 CODE_SIGNING_ALLOWED=NO build
-    app="$dist/derived/Build/Products/Release-iphonesimulator/openBus.app"
-    xcrun simctl boot "$device" 2>/dev/null || true
-    xcrun simctl install "$device" "$app"
-    xcrun simctl launch "$device" io.github.rafaelkaiz.openbus
-}
 
 mac() {
     rust macos
@@ -172,25 +149,6 @@ asc_auth() {
     fi
 }
 
-ipa() {
-    [ -n "$team" ] || { echo "An App Store build needs OPENBUS_TEAM_ID" >&2; exit 1; }
-    rust ios
-    project
-    mkdir -p "$dist"
-    xcb -scheme openBus-iOS -configuration Release -destination "generic/platform=iOS" -archivePath "$dist/openBus-iOS.xcarchive" OPENBUS_SKIP_RUST=1 $(asc_auth) archive
-    cat > "$dist/export-ios.plist" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>method</key><string>app-store-connect</string>
-<key>teamID</key><string>$team</string>
-<key>signingStyle</key><string>automatic</string>
-<key>destination</key><string>export</string>
-</dict></plist>
-EOF
-    xcb -exportArchive -archivePath "$dist/openBus-iOS.xcarchive" -exportPath "$dist" -exportOptionsPlist "$dist/export-ios.plist" $(asc_auth)
-    printf '\nopenBus %s for iPhone and iPad: %s\n' "$version" "$dist/openBus.ipa"
-}
 
 mac_store() {
     [ -n "$team" ] || { echo "A Mac App Store build needs OPENBUS_TEAM_ID" >&2; exit 1; }
@@ -237,9 +195,7 @@ project) project ;;
 rust) rust "$@" ;;
 rust-for-xcode) rust_for_xcode ;;
 embed-game) embed_game ;;
-sim) sim "$@" ;;
 mac) mac ;;
-ipa) ipa ;;
 mac-store) mac_store ;;
 shots) shots "$@" ;;
 *)

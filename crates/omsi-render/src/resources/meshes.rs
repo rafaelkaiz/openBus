@@ -53,9 +53,6 @@ pub(crate) fn buffer_init(device: &wgpu::Device, queue: &wgpu::Queue, label: Opt
     buf
 }
 
-/// Meshes are made for the ray tracer's acceleration structures as well (Enhanced+ on a
-/// device with ray queries: their buffers are its geometry input).
-pub(crate) static RT_BUFFERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Is `device` wgpu's no-op device (a dedicated server, which draws nothing)? Meshes take
 /// their place in the pages there, but their bytes are not written: that device keeps every
@@ -169,10 +166,9 @@ fn page_refused(real: bool, bytes: u64) -> bool {
 
 impl MeshPage {
     pub(crate) fn new(device: &wgpu::Device, vertex_bytes: u64, index_bytes: u64) -> Option<MeshPage> {
-        let blas = if RT_BUFFERS.load(std::sync::atomic::Ordering::Relaxed) { wgpu::BufferUsages::BLAS_INPUT | wgpu::BufferUsages::STORAGE } else { wgpu::BufferUsages::empty() };
         let real = !no_device(device);
         let size = |bytes: u64| if page_refused(real, bytes) { device.limits().max_buffer_size + wgpu::COPY_BUFFER_ALIGNMENT } else if real { bytes.max(32) } else { 32 };
-        let buffer = |bytes: u64, usage| try_create_buffer(device, &wgpu::BufferDescriptor { label: Some("mesh page"), size: size(bytes), usage: usage | wgpu::BufferUsages::COPY_DST | blas, mapped_at_creation: false });
+        let buffer = |bytes: u64, usage| try_create_buffer(device, &wgpu::BufferDescriptor { label: Some("mesh page"), size: size(bytes), usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         Some(MeshPage {
             vertex: buffer(vertex_bytes, wgpu::BufferUsages::VERTEX)?,
             index: buffer(index_bytes, wgpu::BufferUsages::INDEX)?,
@@ -396,9 +392,7 @@ impl Renderer {
         if pending.is_empty() || no_device(&self.device) {
             return;
         }
-        if let Some(rt) = self.rt.as_ref() {
-            rt.meshes_changed(pending.iter().map(|(id, _)| *id));
-        }
+
         for (id, b) in &pending {
             let Some(m) = scene.meshes.get(*id) else { continue };
             let len = (b.len() as u64) / 4 * 4;

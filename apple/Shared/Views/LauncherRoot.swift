@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The launcher: the desktop launcher's sidebar and pages on a Mac, an iPad and an unfolded
-/// phone; on a phone the same sections behind the system's tab bar. Which one is the window's
-/// size's to say, so a foldable phone or an iPad in Split View changes it as it changes.
+/// The launcher: the desktop launcher's sidebar and pages; in a small window the same
+/// sections behind a rail of icons (PhoneLauncher.swift). Which one is the window's size's
+/// to say, so resizing the window changes it as it changes.
 struct LauncherRoot: View {
     @Environment(LauncherStore.self) private var store
 
@@ -18,7 +18,6 @@ struct LauncherRoot: View {
                     DesktopLauncher(railOnly: geo.size.width < 1040)
                 }
             }
-            .accessibilityHidden(store.onboarding)
         }
         .font(.inter(14))
         .foregroundStyle(Theme.text)
@@ -30,14 +29,7 @@ struct LauncherRoot: View {
             }
         }
         .animation(.easeOut(duration: 0.15), value: store.starting)
-        #if os(iOS)
-        .overlay {
-            if store.onboarding {
-                Onboarding().transition(.opacity)
-            }
-        }
-        .animation(.easeOut(duration: 0.25), value: store.onboarding)
-        #endif
+
         .sheet(item: Bindable(store).picker) { p in
             Group {
                 switch p {
@@ -75,7 +67,7 @@ struct StartingOverlay: View {
         }
         .task {
             // (a computer's game runs beside the launcher: the overlay goes once it runs)
-            try? await Task.sleep(nanoseconds: store.inProcess ? 30_000_000_000 : 4_000_000_000)
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
             store.starting = false
         }
     }

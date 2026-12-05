@@ -166,8 +166,7 @@ pub fn omsi_options(root: &Path) -> Option<OmsiOptions> {
     let o = omsi_content::options::Options::load(&root.join("options.cfg")).ok()?;
     let mut v = json!({});
     let num = |k: &str| o.str(k).and_then(|x| x.trim().replace(',', ".").parse::<f64>().ok()).filter(|x| x.is_finite());
-    // (not on a phone: the PC's OMSI caps at 30, and a phone played at 30 frames)
-    if let Some(x) = num("maxfps").filter(|_| !cfg!(any(target_os = "android", target_os = "ios"))) {
+    if let Some(x) = num("maxfps") {
         v["max_fps"] = json!(x.max(0.0) as i64);
     }
     if let Some(x) = num("performance_minobjsize") {
@@ -1903,12 +1902,11 @@ fn setting_key(k: &str) -> String {
 // (the language table lives in omsi-cfg, below the input crate that needs it too)
 pub use omsi_cfg::lang::{language_code, language_iso, LANGUAGES};
 
-/// `vanilla` (as OMSI 2), `vanilla_plus`, `enhanced` or `enhanced_plus`, from the ways a file
-/// may spell them (as the game's `settings::graphics_mode`).
+/// `vanilla` (as OMSI 2), `vanilla_plus` or `enhanced`, from the ways a file may spell them
+/// (as the game's `settings::graphics_mode`; the Enhanced+ of earlier files is Enhanced).
 pub fn graphics_mode(v: &str) -> &'static str {
     match v.trim().to_ascii_lowercase().replace(['-', ' '], "_").as_str() {
-        "enhanced_plus" | "enhanced+" | "enhancedplus" | "enhanced_+" | "2" => "enhanced_plus",
-        "enhanced" | "1" => "enhanced",
+        "enhanced" | "1" | "enhanced_plus" | "enhanced+" | "enhancedplus" | "enhanced_+" | "2" => "enhanced",
         "vanilla" | "classic" | "original" | "omsi" | "omsi2" | "omsi_2" => "vanilla",
         _ => "vanilla_plus",
     }
@@ -1916,24 +1914,22 @@ pub fn graphics_mode(v: &str) -> &'static str {
 
 /// The Graphics settings' quality presets - Low, Medium, High and Ultra - for the graphics
 /// mode chosen (`graphics_mode`), shared by the launcher and the game's options. A preset
-/// tunes that mode and keeps it: it never switches Enhanced or ray tracing on or off.
+/// tunes that mode and keeps it: it never switches Enhanced on or off.
 /// Vanilla's leave out what OMSI 2 does not draw; High is the defaults of Vanilla+; the
-/// enhanced modes take fewer MSAA samples and a smaller render scale below High, and
-/// Enhanced+ smaller shadow maps and mirrors too. The texture memory is left as it is.
+/// enhanced mode takes fewer MSAA samples and a smaller render scale below High. The
+/// texture memory is left as it is.
 pub fn graphics_presets_for(mode: &str) -> [(&'static str, Value); 4] {
     let mode = graphics_mode(mode);
     let classic = mode == "vanilla";
-    let traced = mode == "enhanced_plus";
-    let enhanced = traced || mode == "enhanced";
+    let enhanced = mode == "enhanced";
     // per level: Low, Medium, High, Ultra
     let (msaa, scale) = match mode {
         "enhanced" => ([1, 1, 2, 4], ["0.67", "0.85", "auto", "auto"]),
-        "enhanced_plus" => ([1, 1, 1, 2], ["0.5", "0.67", "0.85", "auto"]),
         _ => ([1, 2, 4, 4], ["0.75", "auto", "auto", "auto"]),
     };
-    let shadow = if traced { [1024, 1024, 2048, 2048] } else { [1024, 1024, 2048, 4096] };
-    let mirror = if traced { [128, 128, 256, 512] } else { [128, 256, 256, 512] };
-    let refresh = if traced { ["eco", "eco", "eco", "full"] } else { ["eco", "eco", "full", "full"] };
+    let shadow = [1024, 1024, 2048, 4096];
+    let mirror = [128, 256, 256, 512];
+    let refresh = ["eco", "eco", "full", "full"];
     let anisotropy = [2, 4, 8, 8];
     let view = ["600", "900", "auto", "2000"];
     let obj_size = [0.03, 0.02, 0.013, 0.005];
@@ -1950,13 +1946,11 @@ pub fn graphics_presets_for(mode: &str) -> [(&'static str, Value); 4] {
         if !classic {
             preset["detail_textures"] = json!(!low);
         }
-        if !classic && !traced {
+        if !classic {
             preset["ssao"] = json!(i >= 2);
             preset["shadows"] = json!(!low);
         }
-        if !traced {
-            preset["reflections"] = json!(1.0);
-        }
+        preset["reflections"] = json!(1.0);
         (["Low", "Medium", "High", "Ultra"][i], preset)
     })
 }
@@ -2006,16 +2000,8 @@ pub fn perf_overlay_mode(value: &str) -> &'static str {
 
 /// The page's view of a `settings.cfg` text (None: no file yet, the game's defaults).
 pub fn settings_from_text(text: Option<&str>) -> Value {
-    settings_from_text_on(text, cfg!(any(target_os = "android", target_os = "ios")))
-}
-
-pub fn settings_from_text_on(text: Option<&str>, phone: bool) -> Value {
     let mut v = json!({ "msaa": 4, "anisotropy": 8, "ssao": true, "shadows": true, "shadow_size": 2048, "navigator": true, "ui_opacity": 0.85, "navigator_corner": "bottom-left", "boarding": "auto", "detail_textures": true, "exact_fare": true, "enhanced": false, "graphics": "vanilla_plus", "fullscreen": false, "vsync": true, "volume": 0.6, "drive_keys": "simple", "render_scale": "auto", "view_distance": "auto", "language": "ENG", "video_memory": 0, "texture_compression": true, "gpu_texture_compression": true, "chat": true, "tooltips": true, "name_tags": true, "show_fps": false, "clouds": true, "cloud_quality": "high", "rain_quality": "high", "pax_density": 1.0, "vol_ai": 1.0, "vol_scenery": 1.0, "ambient": true, "vol_ambient": 0.8, "mirror_size": 256, "doppler": true, "driver": true, "max_fps": 0, "min_obj_size": 0.013, "max_obj_dist": "auto" });
-    if phone {
-        for (k, d) in [("msaa", json!(2)), ("anisotropy", json!(4)), ("ssao", json!(false)), ("shadow_size", json!(1024)), ("mirror_size", json!(128)), ("max_fps", json!(60)), ("max_obj_dist", json!("900")), ("pax_density", json!(0.7)), ("navigator_corner", json!("top-center"))] {
-            v[k] = d;
-        }
-    }
+
     v["touch_door_mode"] = json!("standard");
     v["triple_screen"] = json!(false);
     v["triple_span"] = json!(true);
@@ -2035,7 +2021,7 @@ pub fn settings_from_text_on(text: Option<&str>, phone: bool) -> Value {
     v["mirror_quality"] = json!("standard");
     v["vr_desktop_mirror"] = json!(true);
     v["discord_status"] = json!(true);
-    // iPhone, iPad, Mac: the cross-platform launcher (this one, drawn by the game) instead of the
+    // a Mac: the cross-platform launcher (this one, drawn by the game) instead of the
     // system's own (SwiftUI); elsewhere there is only this one
     v["cross_platform_launcher"] = json!(false);
     v["discord_app_id"] = json!("");
@@ -2208,7 +2194,7 @@ pub fn settings_from_text_on(text: Option<&str>, phone: bool) -> Value {
     // what is now Vanilla+
     let g = graphics.unwrap_or(if v["enhanced"] == json!(true) { "enhanced" } else { "vanilla_plus" });
     v["graphics"] = json!(g);
-    v["enhanced"] = json!(g == "enhanced" || g == "enhanced_plus");
+    v["enhanced"] = json!(g == "enhanced");
     // before version 2 the launcher wrote its old default `boarding=pay` for everybody
     // (passengers then waited at the cash desk for the driver): the game reads that as auto
     if version < 2 && v["boarding"] == "pay" {
@@ -2301,9 +2287,7 @@ pub fn option_presets() -> Vec<(String, Value)> {
         let Ok(o) = omsi_content::options::Options::load(&f) else { continue };
         let name = f.file_stem().unwrap_or_default().to_string_lossy().to_string();
         let mut v = json!({});
-        if !cfg!(any(target_os = "android", target_os = "ios")) {
-            v["max_fps"] = json!(o.i32("maxfps", 0).max(0));
-        }
+        v["max_fps"] = json!(o.i32("maxfps", 0).max(0));
         v["min_obj_size"] = json!(o.f32("performance_minobjsize", 0.013) as f64);
         v["max_obj_dist"] = json!((o.f32("performance_maxobjdist", 900.0).round() as i64).to_string());
         if let Some(af) = o.values.get("texfilter").and_then(|x| x.get(1)).and_then(|x| x.parse::<i64>().ok()) {
@@ -2407,7 +2391,7 @@ pub fn settings_to_text(v: &Value, old: Option<&str>) -> String {
         v.get("boarding").and_then(|x| x.as_str()).unwrap_or("auto"),
         b("detail_textures", true),
         b("exact_fare", true),
-        matches!(graphics_mode(v.get("graphics").and_then(|x| x.as_str()).unwrap_or("vanilla_plus")), "enhanced" | "enhanced_plus") as u8,
+        matches!(graphics_mode(v.get("graphics").and_then(|x| x.as_str()).unwrap_or("vanilla_plus")), "enhanced") as u8,
         graphics_mode(v.get("graphics").and_then(|x| x.as_str()).unwrap_or("vanilla_plus")),
         b("fullscreen", false),
         b("vsync", true),
@@ -2961,13 +2945,7 @@ pub struct Launched {
 
 /// Start a game for the duty. Any number may run at once; each writes its own log.
 pub fn launch(d: &Duty) -> Result<Launched> {
-    if IN_PROCESS_GAMES {
-        let args = duty_args(d)?;
-        let command = args.join(" ");
-        log_to_file(&format!("game in this process: {command}"));
-        *IN_PROCESS.lock().unwrap_or_else(|e| e.into_inner()) = Some(args);
-        return Ok(Launched { pid: std::process::id(), log: data_dir().join("game.log").to_string_lossy().to_string(), command, others: 0 });
-    }
+
     let c = load_config();
     let game = find_game(&c.game).context("the game binary was not found (set it under Setup)")?;
     let args = duty_args(d)?;
@@ -3006,63 +2984,24 @@ pub fn cleanup() {
 }
 
 /// Native folder / file picker (Finder, Explorer, the GTK dialog) for a mod. Must run on
-/// the main thread. (None on a phone: the launcher browses the storage itself there, and on an iPhone or an iPad
-/// the system's document picker of the Swift launcher hands the path over.)
+/// the main thread.
 pub fn pick_mod(zip: bool) -> Option<PathBuf> {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        if zip {
-            rfd::FileDialog::new().set_title("Choose a mod archive").add_filter("Mod archive", &["zip", "7z", "rar"]).pick_file()
-        } else {
-            rfd::FileDialog::new().set_title("Choose the mod folder").pick_folder()
-        }
-    }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    {
-        let _ = zip;
-        None
+    if zip {
+        rfd::FileDialog::new().set_title("Choose a mod archive").add_filter("Mod archive", &["zip", "7z", "rar"]).pick_file()
+    } else {
+        rfd::FileDialog::new().set_title("Choose the mod folder").pick_folder()
     }
 }
 
 /// Folder picker (Setup: the OMSI 2 folder).
 pub fn pick_folder(title: &str) -> Option<PathBuf> {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        rfd::FileDialog::new().set_title(title).pick_folder()
-    }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    {
-        let _ = title;
-        None
-    }
+    rfd::FileDialog::new().set_title(title).pick_folder()
 }
 
 /// File picker (Setup: the game program).
 pub fn pick_file(title: &str) -> Option<PathBuf> {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        rfd::FileDialog::new().set_title(title).pick_file()
-    }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    {
-        let _ = title;
-        None
-    }
+    rfd::FileDialog::new().set_title(title).pick_file()
 }
-
-/// A phone runs one program: the launcher hands the game's command line over here and the
-/// same process plays it in the same window (see the app's `android.rs`) instead of starting
-/// another process.
-static IN_PROCESS: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(None);
-
-/// The command line of a game the launcher asked for (taken once).
-pub fn take_in_process_launch() -> Option<Vec<String>> {
-    IN_PROCESS.lock().unwrap_or_else(|e| e.into_inner()).take()
-}
-
-/// Whether games run inside the launcher's own process (a phone, an iPhone, an iPad: an app
-/// there may not start programs).
-pub const IN_PROCESS_GAMES: bool = cfg!(any(target_os = "android", target_os = "ios"));
 
 pub use instances::{list as list_instances, log_tail, stop as stop_instance, Instance};
 

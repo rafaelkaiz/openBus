@@ -247,7 +247,7 @@ pub(super) fn select_options(key: &str) -> Vec<(&'static str, &'static str)> {
     match key {
         "cloud_quality" => vec![("high", "High"), ("low", "Low")],
         "rain_quality" => vec![("high", "High"), ("medium", "Medium"), ("low", "Low")],
-        "graphics" => vec![("vanilla", "Vanilla (as OMSI 2)"), ("vanilla_plus", "Vanilla+"), ("enhanced", "Enhanced"), ("enhanced_plus", "Enhanced+")],
+        "graphics" => vec![("vanilla", "Vanilla (as OMSI 2)"), ("vanilla_plus", "Vanilla+"), ("enhanced", "Enhanced")],
         "msaa" => vec![("1", "Off"), ("2", "2x MSAA"), ("4", "4x MSAA"), ("8", "8x MSAA")],
         "render_scale" => vec![("auto", "Auto"), ("1", "100%"), ("0.85", "85%"), ("0.75", "75%"), ("0.67", "67%"), ("0.5", "50%")],
         "anisotropy" => vec![("1", "Off"), ("2", "2x"), ("4", "4x"), ("8", "8x"), ("16", "16x")],
@@ -341,11 +341,8 @@ pub(super) fn session_mode(app: &App) -> &'static str {
     mode_of_session(&app.args.session_settings, &app.settings.graphics)
 }
 
-pub(super) fn mode_of_session(session: &crate::startup::SessionSettings, graphics: &str) -> &'static str {
-    let traced = crate::settings::graphics_mode(graphics) == "enhanced_plus";
-    if session.enhanced_plus || (session.enhanced && traced) {
-        "enhanced_plus"
-    } else if session.enhanced {
+pub(super) fn mode_of_session(session: &crate::startup::SessionSettings, _graphics: &str) -> &'static str {
+    if session.enhanced {
         "enhanced"
     } else if session.classic {
         "vanilla"

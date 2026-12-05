@@ -1,6 +1,6 @@
 // Loading the content and keeping the duty: what the pages share.
 
-import { call, on, onPhone, inTauri } from './api.js';
+import { call, on, inTauri } from './api.js';
 import { S, set, toast, remembered } from './store.js';
 import { setLanguage, t, hhmm } from './i18n.js';
 
@@ -230,7 +230,6 @@ export const dutyHof = () => (S.choice.hof_manual ? S.choice.hof : S.hof) || '';
 
 let ibisAsked = '';
 export async function loadIbis() {
-  if (onPhone) return;
   const c = S.choice;
   const hof = /\.(bus|ovh)/i.test(dutyHof()) ? '' : dutyHof();
   const key = c.free || !c.line || !c.bus ? '' : `${c.bus}|${hof}|${c.line}`;

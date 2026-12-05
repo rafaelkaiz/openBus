@@ -62,7 +62,6 @@ final class LauncherStore {
     var version = ""
     var build = ""
     var platform = ""
-    var inProcess = false
     var page: Page = .drive
     /// The phone launcher's tab (drive, multiplayer, profile, mods, settings, more), the page
     /// opened from More, and the full-screen sheet open over Drive.
@@ -73,11 +72,9 @@ final class LauncherStore {
     var picker: DrivePicker?
     /// A message of the Swift side itself (an action that failed), shown like the status.
     var notice: (text: String, error: Bool, at: Date)?
-    /// Start was pressed: the game is on its way (an iPhone: until its window is in front).
+    /// Start was pressed: the game is on its way.
     var starting = false
     var ready = false
-    var onboarding = false
-    var onboardingStep = 0
 
     private var timer: Timer?
     private var lastTick = Date()
@@ -92,7 +89,6 @@ final class LauncherStore {
             version = info["version"] as? String ?? ""
             build = info["build"] as? String ?? ""
             platform = info["platform"] as? String ?? ""
-            inProcess = info["in_process"] as? Bool ?? false
             ready = true
         } catch {
             say(error.localizedDescription, error: true)
@@ -102,28 +98,24 @@ final class LauncherStore {
             MainActor.assumeIsolated { self?.tick() }
         }
         if snapshot.root_ok == false { page = .setup }
-        #if os(iOS)
-        onboarding = ready && !snapshot.root_ok && snapshot.config.root.isEmpty
-        #endif
+
         debugScript()
     }
 
-    /// Looking at the launcher without a person at it (the Simulator, the CI):
-    /// `OMSI_APPLE_PAGE=settings`, `games` (on a phone under
-    /// More), `tab:more`, `picker:bus`, `sheet:trip` (a phone's sheet); `OMSI_APPLE_START=<seconds>`
+    /// Looking at the launcher without a person at it (the CI):
+    /// `OMSI_APPLE_PAGE=settings`, `games` (in a small window under
+    /// More), `tab:more`, `picker:bus`, `sheet:trip` (a small window's sheet); `OMSI_APPLE_START=<seconds>`
     /// presses Start then.
     private func debugScript() {
         let env = ProcessInfo.processInfo.environment
         if let p = env["OMSI_APPLE_PAGE"] {
             let parts = p.split(separator: ":").map(String.init)
-            if parts.first != "onboarding" { onboarding = false }
+
             switch parts.first {
             case "tab": phoneTab = parts.count > 1 ? parts[1] : "drive"
             case "picker": picker = parts.count > 1 ? DrivePicker(rawValue: parts[1]) : nil
             case "sheet": phoneSheet = parts.count > 1 ? PhoneSheet(rawValue: parts[1]) : nil
-            case "onboarding":
-                onboarding = true
-                onboardingStep = parts.count > 1 ? Int(parts[1]) ?? 0 : 0
+
             default:
                 if let pg = Page(rawValue: parts[0]) {
                     page = pg
@@ -293,10 +285,6 @@ final class LauncherStore {
         }
     }
 
-    func closeOnboarding() {
-        onboarding = false
-        onboardingStep = 0
-    }
 
     enum GameLook {
         case found, waiting, missing([String]), failed(String)
@@ -324,9 +312,5 @@ final class LauncherStore {
         return r
     }
 
-    /// The game ended (an iPhone, an iPad): the launcher is in front again.
-    func gameEnded() {
-        starting = false
-        tick()
-    }
+
 }

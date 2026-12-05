@@ -555,7 +555,7 @@ impl Showroom {
 
     /// The last picture drawn, as RGBA rows (width, height, pixels) - read back from the
     /// graphics card for a launcher that shows it itself (the Swift one, see `apple_bridge`).
-    #[cfg_attr(not(any(target_os = "macos", target_os = "ios")), allow(dead_code))]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn pixels(&self, renderer: &Renderer) -> Option<(u32, u32, Vec<u8>)> {
         let (tex, _, w, h) = self.target.as_ref()?;
         let (w, h) = (*w, *h);

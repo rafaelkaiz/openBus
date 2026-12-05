@@ -1,11 +1,10 @@
 use super::*;
 
 /// A quality preset keeps the graphics mode and what is not graphics; Vanilla's leave
-/// out what OMSI 2 does not draw, Enhanced+'s keep its traced shadows, occlusion and
-/// reflections; High of Vanilla+ is the defaults.
+/// out what OMSI 2 does not draw; High of Vanilla+ is the defaults.
 #[test]
 fn quality_presets_keep_the_mode_and_the_rest() {
-    for mode in ["vanilla", "vanilla_plus", "enhanced", "enhanced_plus"] {
+    for mode in ["vanilla", "vanilla_plus", "enhanced"] {
         for (_, preset) in graphics_presets_for(mode) {
             let mut v = settings_from_text(Some(&format!("graphics={mode}\ngraphics_api=gl\nlanguage=PTB\nai_unsched_factor=25\n")));
             apply_graphics_profile(&preset, &mut v);
@@ -26,9 +25,7 @@ fn quality_presets_keep_the_mode_and_the_rest() {
         assert!(p.get("shadow_size").is_some());
     }
     for (_, p) in graphics_presets_for("Enhanced+") {
-        for key in ["ssao", "shadows", "reflections"] {
-            assert!(p.get(key).is_none(), "{key}");
-        }
+        assert_eq!(p["graphics"], "enhanced");
     }
     let defaults = settings_from_text(None);
     let high = &graphics_presets_for("vanilla_plus")[2].1;
@@ -39,15 +36,13 @@ fn quality_presets_keep_the_mode_and_the_rest() {
 
 #[test]
 fn presets_keep_reflections_clouds_and_video_memory() {
-    for mode in ["vanilla", "vanilla_plus", "enhanced", "enhanced_plus"] {
-        let enhanced = mode.starts_with("enhanced");
+    for mode in ["vanilla", "vanilla_plus", "enhanced"] {
+        let enhanced = mode == "enhanced";
         for (i, (name, p)) in graphics_presets_for(mode).into_iter().enumerate() {
             assert!(p.get("video_memory").is_none(), "{mode} {name}");
             assert!(p.get("cloud_quality").is_none(), "{mode} {name}");
             assert_eq!(p["clouds"], !(enhanced && i == 0), "{mode} {name}");
-            if mode != "enhanced_plus" {
-                assert_eq!(p["reflections"], 1.0, "{mode} {name}");
-            }
+            assert_eq!(p["reflections"], 1.0, "{mode} {name}");
             assert_eq!(p["rain_quality"], ["low", "medium", "high", "high"][i], "{mode} {name}");
         }
         assert_eq!(graphics_presets_for(mode)[0].1["shadow_size"], 1024, "{mode}");
@@ -74,32 +69,8 @@ fn a_vanilla_preset_leaves_the_shadows_of_vanilla_plus_alone() {
     v["graphics"] = json!("vanilla_plus");
     let saved = settings_from_text(Some(&settings_to_text(&v, None)));
     assert_eq!((&saved["shadows"], &saved["ssao"], &saved["detail_textures"], &saved["shadow_size"]), (&json!(true), &json!(true), &json!(true), &json!(1024)));
-    let mut v = settings_from_text(Some("graphics=enhanced\nshadows=0\nssao=0\nreflections=0\n"));
-    v["graphics"] = json!("enhanced_plus");
-    apply_graphics_profile(&graphics_presets_for("enhanced_plus")[0].1, &mut v);
-    v["graphics"] = json!("enhanced");
-    let saved = settings_from_text(Some(&settings_to_text(&v, None)));
-    assert_eq!((&saved["shadows"], &saved["ssao"], &saved["reflections"]), (&json!(false), &json!(false), &json!(0.0)));
 }
 
-#[test]
-fn a_phone_starts_from_the_games_phone_defaults() {
-    let phone = settings_from_text_on(None, true);
-    let saved = settings_from_text_on(Some(&settings_to_text(&phone, None)), false);
-    for (k, x) in [("msaa", json!(2)), ("anisotropy", json!(4)), ("ssao", json!(false)), ("shadow_size", json!(1024)), ("mirror_size", json!(128)), ("max_fps", json!(60)), ("max_obj_dist", json!("900")), ("pax_density", json!(0.7)), ("navigator_corner", json!("top-center"))] {
-        assert_eq!(phone[k], x, "{k}");
-        assert_eq!(saved[k], x, "{k}");
-    }
-    let desktop = settings_from_text_on(None, false);
-    assert_eq!((&desktop["msaa"], &desktop["max_obj_dist"], &desktop["navigator_corner"]), (&json!(4), &json!("auto"), &json!("bottom-left")));
-    let file = settings_from_text_on(Some("msaa=8\nmax_obj_dist=1500\n"), true);
-    assert_eq!((&file["msaa"], &file["max_obj_dist"], &file["anisotropy"]), (&json!(8), &json!("1500"), &json!(4)));
-    for (k, d) in desktop.as_object().unwrap() {
-        if !["msaa", "anisotropy", "ssao", "shadow_size", "mirror_size", "max_fps", "max_obj_dist", "pax_density", "navigator_corner"].contains(&k.as_str()) {
-            assert_eq!(&phone[k.as_str()], d, "{k}");
-        }
-    }
-}
 
 #[test]
 fn a_graphics_profile_holds_the_whole_graphics_tab() {

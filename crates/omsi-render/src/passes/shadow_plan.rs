@@ -164,8 +164,8 @@ impl Renderer {
     /// The shadow casters of each cascade (near, far, close) and of the street lamps'
     /// maps, as batches over the frame's draw list.
     pub(crate) fn plan_shadow_casters(&self, scene: &Scene, f: &FrameCtx, sh: &ShadowPlan, list: &mut Vec<u32>) -> [Vec<Batch>; SHADOW_LISTS] {
-        let (camera, cam_rel, rt_frame) = (f.camera, f.cam_rel, f.rt_frame);
-        let (moon_shadows, draw_shadows, redraw_near, redraw_far) = (sh.moon_shadows, sh.draw_shadows, sh.redraw_near, sh.redraw_far);
+        let (camera, cam_rel) = (f.camera, f.cam_rel);
+        let (draw_shadows, redraw_near, redraw_far) = (sh.draw_shadows, sh.redraw_near, sh.redraw_far);
         let (light_view_proj, light_view_proj_far, light_view_proj_close) = (sh.light_view_proj, sh.light_view_proj_far, sh.light_view_proj_close);
         let lamp_shadows = &f.lamp_shadows;
         let debug_draws = f.env.debug_draws;
@@ -270,12 +270,7 @@ impl Renderer {
                     if cut_body {
                         kind = PIPE_ALPHA_TEST;
                     }
-                    // (Enhanced+: what is solid casts its shadow by the traced rays; the
-                    // close and near maps keep the cut-out leaves and fences, whose texels
-                    // the rays cannot see)
-                    if rt_frame && kind == PIPE_OPAQUE && !moon_shadows {
-                        kind = PIPE_KINDS;
-                    }
+
                     ranges.push((kind, ri as u32, *slot, mat_id, mat.look));
                 }
                 if lamp_hit {
@@ -305,15 +300,6 @@ impl Renderer {
                         log::info!("shadow: caster r={r:.1} at {:?} slots {:?}", inst.origin, ranges.iter().map(|x| x.0).collect::<Vec<_>>());
                     }
                     for &(kind, ri, slot, mat_id, look) in ranges.iter() {
-                        let kind = if kind == PIPE_KINDS {
-                            if cascade != 1 {
-                                continue;
-                            }
-                            PIPE_OPAQUE
-                        } else {
-                            kind
-                        };
-                        // (after the remap: a traced-opaque one is drawn as the opaque it is)
                         let (material, look) = depth_only_material(kind, mat_id, look);
                         out[cascade].push(DrawItem {
                             pipe: kind,

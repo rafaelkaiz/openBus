@@ -609,7 +609,7 @@ pub(crate) fn draw(sh: &mut Shell, ph: &mut Photo, info: &Info) {
     let ui = &mut sh.ui;
     // what was done, top right: where the photo went - a click shows it in the file browser
     if let Some((text, left)) = ph.note.clone() {
-        let path = ph.saved.clone().filter(|_| !crate::platform::MOBILE);
+        let path = ph.saved.clone();
         let place = path.as_ref().map(|p| shown_path(p));
         let mut w = ui.width(&text, 13.0, Weight::Medium) + 48.0;
         if let Some(place) = place.as_ref() {

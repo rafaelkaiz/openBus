@@ -5,7 +5,6 @@ use crate::*;
 /// Set by the device's handlers, read by `render_inner` and `Renderer::device_lost`.
 pub(crate) struct ErrorFlags {
     pub gpu_error: Arc<std::sync::atomic::AtomicBool>,
-    pub rt_error: Arc<std::sync::atomic::AtomicBool>,
     pub out_of_memory: Arc<std::sync::atomic::AtomicBool>,
     pub device_lost: Arc<std::sync::Mutex<Option<String>>>,
 }
@@ -19,7 +18,6 @@ pub(crate) fn install(device: &wgpu::Device, format: wgpu::TextureFormat, option
     // drive - a wrong picture for a frame is better than no game. The first errors and
     // then every thousandth reach the log.
     let gpu_error = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let rt_error = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let out_of_memory = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let device_lost: Arc<std::sync::Mutex<Option<String>>> = Default::default();
     {
@@ -35,8 +33,7 @@ pub(crate) fn install(device: &wgpu::Device, format: wgpu::TextureFormat, option
     }
     {
         let flag = gpu_error.clone();
-        let rt_flag = rt_error.clone();
-        let rt_on = options.ray_tracing;
+
         let oom = out_of_memory.clone();
         let count = Arc::new(std::sync::atomic::AtomicU64::new(0));
         device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
@@ -44,12 +41,7 @@ pub(crate) fn install(device: &wgpu::Device, format: wgpu::TextureFormat, option
                 oom.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             let n = count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            if rt_on {
-                // (the ray tracing goes first: the likelier cause, and the dearer feature)
-                if !rt_flag.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                    log::error!("GPU error with ray tracing (Enhanced+ draws as Enhanced from now on): {}", gpu_error_text(&e));
-                }
-            } else if msaa > 1 && !flag.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            if msaa > 1 && !flag.swap(true, std::sync::atomic::Ordering::Relaxed) {
                 log::error!("GPU error with {msaa}x MSAA (drawing without it from now on): {}", gpu_error_text(&e));
             } else if n < 20 || n % 1000 == 0 {
                 log::error!("GPU error #{} (the game goes on): {}", n + 1, gpu_error_text(&e));
@@ -76,5 +68,5 @@ pub(crate) fn install(device: &wgpu::Device, format: wgpu::TextureFormat, option
             view_formats: &[],
         });
     }
-    ErrorFlags { gpu_error, rt_error, out_of_memory, device_lost }
+    ErrorFlags { gpu_error, out_of_memory, device_lost }
 }

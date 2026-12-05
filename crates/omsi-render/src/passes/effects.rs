@@ -1,23 +1,17 @@
-//! The passes over the finished main picture: the reflections (traced or the puddles'),
+//! The passes over the finished main picture: the puddles' reflections,
 //! the lamps' light in the fog, the rain films on the panes and the classic graphics'
 //! reflections presented.
 
 use super::*;
 
 impl Renderer {
-    /// The traced reflections (Enhanced+) or the puddles'; true when the puddles' picture
-    /// was drawn this frame.
+    /// The puddles' reflections; true when the puddles' picture was drawn this frame.
     pub(crate) fn encode_scene_reflections(&mut self, encoder: &mut wgpu::CommandEncoder, scene: &Scene, f: &FrameCtx, plan: &DrawPlan, cu: &CameraUniform, timers: &mut PassTimers) -> bool {
-        let (width, height, camera, lighting, rt_frame) = (f.width, f.height, f.camera, f.lighting, f.rt_frame);
+        let (width, height, camera, lighting) = (f.width, f.height, f.camera, f.lighting);
         let (main_batches, cab_batches) = (&plan.main_batches, &plan.cab_batches);
         // Weather alone is insufficient: leave the allocation and reflection passes out when
         // the visible batches contain no moisture-tagged surface (a showroom, bare terrain).
-        // Enhanced+: the traced reflections (wet roads' too) in place of the puddles' rays
-        if rt_frame {
-            self.encode_rt_reflections(encoder, width, height, timers.set.as_ref(), &mut timers.timed);
-        }
         let puddles_on = f.puddles_wanted
-            && !rt_frame
             && main_batches.iter().any(|b| scene.materials[b.material as usize].uniform.params2[2] > 0.0)
             && self.prepare_puddle_reflections(width, height, camera, f.aspect, f.projection, cu, lighting, f.ro);
         if puddles_on {
@@ -141,19 +135,11 @@ impl Renderer {
                     view: &h.mask, depth_slice: None, resolve_target: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
                 }),
-                hdr.and_then(|h| h.gbuf.as_ref()).map(|g| wgpu::RenderPassColorAttachment {
-                    view: &g[0].1, depth_slice: None, resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-                }),
-                hdr.and_then(|h| h.gbuf.as_ref()).map(|g| wgpu::RenderPassColorAttachment {
-                    view: &g[1].1, depth_slice: None, resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-                }),
             ];
             let pipes = &self.main_pass(f.enhanced, f.reflection_frame).rain_pipelines;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("rain on current scene"),
-                color_attachments: &colours[..if colours[2].is_some() { 4 } else if hdr.is_some() { 2 } else { 1 }],
+                color_attachments: &colours[..if hdr.is_some() { 2 } else { 1 }],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.targets.ao.as_ref().unwrap().depth_view,
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),

@@ -29,8 +29,6 @@ use gpu_memory::adapter_vram_mb;
 pub mod pipeline_cache;
 mod pipelines;
 mod puddles;
-mod rt;
-mod rt_tex;
 mod shaders;
 mod srgb_encode;
 mod triple;
@@ -197,8 +195,7 @@ pub struct Renderer {
     pending_meshes: std::cell::RefCell<Vec<(MeshId, Vec<u8>)>>,
     /// What a freed mesh and a freed material hold (see `free_mesh`), made once.
     freed: std::cell::OnceCell<Freed>,
-    /// Enhanced+: the ray tracer (on a device with ray queries, see `RenderOptions::ray_tracing`).
-    rt: Option<rt::RayTracer>,
+
     /// Meshes share pages of buffers (the adapter draws with a base vertex).
     mesh_pages: bool,
     /// The size-keyed targets (see targets.rs): made on first use, let go of when unused.
@@ -215,7 +212,7 @@ pub struct Renderer {
     shadows: ShadowRes,
     /// What the views drew in their last frames, which the next frame's culling and bundles go by.
     history: ViewHistory,
-    /// What the device's error handlers report: errors with multisampling or ray tracing on, out of memory, the device lost.
+    /// What the device's error handlers report: errors with multisampling on, out of memory, the device lost.
     errors: GpuErrors,
 }
 
@@ -282,10 +279,6 @@ pub struct RenderOptions {
     /// `showroom::lighting_for`): no enhanced pipelines, reflection probe or cloud noise
     /// are made for it, on any device.
     pub preview_only: bool,
-    /// Enhanced+: the enhanced path with ray-traced sun shadows, ambient occlusion and
-    /// reflections, where the device can trace rays (hardware ray queries); elsewhere the
-    /// enhanced picture as it is.
-    pub ray_tracing: bool,
 }
 
 impl Default for RenderOptions {
@@ -307,7 +300,6 @@ impl Default for RenderOptions {
             reflections: true,
             no_enhanced: false,
             preview_only: false,
-            ray_tracing: false,
         }
     }
 }
@@ -320,7 +312,7 @@ impl Default for RenderOptions {
 /// million pixels, a 4K screen showed a picture of 58 % its size, and the enhanced
 /// graphics looked like textures of low quality; the frame-rate governor still steps down
 /// on a card that cannot keep up.
-pub const AUTO_SCALE_PIXELS: f32 = if cfg!(any(target_os = "macos", target_os = "android", target_os = "ios")) { 2_800_000.0 } else { 8_400_000.0 };
+pub const AUTO_SCALE_PIXELS: f32 = if cfg!(target_os = "macos") { 2_800_000.0 } else { 8_400_000.0 };
 
 /// Interior lamps one mesh may be lit by (OMSI: four; a model may list more in its
 /// `[illumination_interior]`), and the step of the lamp code sent to the shaders (`first *
@@ -335,23 +327,13 @@ pub const LAMP_CODE_STRIDE: u32 = 64;
 /// reflected-light weight; a is blend coverage. Sharing this attachment avoids another
 /// geometry pass or a full normal/material buffer just for water.
 const MASK_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-/// Enhanced+: the enhanced pass's third and fourth targets, what the ray-traced reflections
-/// start from (rt.wgsl): the surface's normal (xyz) and how much it reflects (w), and its
-/// view depth and roughness (rg) - all weighted by that reflection (premultiplied), so that
-/// a pane blended over a wet road leaves the stronger reflection's surface in them.
-const GBUF_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-const AUX_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
-/// The renderer is built for Enhanced+: its HDR pipelines and targets have the two above.
-static RT_GBUF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-fn rt_gbuf() -> bool {
-    RT_GBUF.load(std::sync::atomic::Ordering::Relaxed)
-}
+
 const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// The colour targets of a pipeline drawing into `format`: Enhanced and classic puddle
 /// shading draw into `HDR_FORMAT` with the screen mask beside it,
 /// written by the scene's own shader only (`mask`), coverage-blended where the colour is.
-fn color_targets(format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>, write: wgpu::ColorWrites, mask: bool, gbuf: bool) -> Vec<Option<wgpu::ColorTargetState>> {
+fn color_targets(format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>, write: wgpu::ColorWrites, mask: bool) -> Vec<Option<wgpu::ColorTargetState>> {
     let mut v = vec![Some(wgpu::ColorTargetState { format, blend, write_mask: write })];
     if format == HDR_FORMAT {
         v.push(Some(wgpu::ColorTargetState {
@@ -362,16 +344,6 @@ fn color_targets(format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>, w
             }),
             write_mask: if mask { wgpu::ColorWrites::ALL } else { wgpu::ColorWrites::empty() },
         }));
-        if rt_gbuf() {
-            // (premultiplied by the reflection's weight, the shader's alpha)
-            let over = blend.map(|_| wgpu::BlendState {
-                color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
-                alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
-            });
-            let write = if gbuf { wgpu::ColorWrites::ALL } else { wgpu::ColorWrites::empty() };
-            v.push(Some(wgpu::ColorTargetState { format: GBUF_FORMAT, blend: over, write_mask: write }));
-            v.push(Some(wgpu::ColorTargetState { format: AUX_FORMAT, blend: over, write_mask: write }));
-        }
     }
     v
 }
@@ -450,7 +422,7 @@ fn scene_scale_for(requested: f32, width: u32, height: u32) -> f32 {
     let pixels = width as f32 * height as f32;
     if requested > 0.0 {
         let requested = requested.clamp(0.5, 1.0);
-        if cfg!(any(target_os = "macos", target_os = "android", target_os = "ios")) && pixels > AUTO_SCALE_PIXELS {
+        if cfg!(target_os = "macos") && pixels > AUTO_SCALE_PIXELS {
             return requested.min((AUTO_SCALE_PIXELS / pixels).sqrt().clamp(0.5, 1.0));
         }
         return requested;

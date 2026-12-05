@@ -56,7 +56,6 @@ cat <<NOTES
 | macOS (Intel) | \`openBus-$version-macos-x64.zip\` |
 | Linux x64 | \`openBus-$version-linux-x64.zip\` |
 | Linux ARM64 | \`openBus-$version-linux-arm64.zip\` |
-| Android (arm64, 8.0+) | \`openBus-$version-android-arm64.apk\` |
 | Dedicated server, Linux | \`openBus-$version-server-linux-x64.zip\`, \`openBus-$version-server-linux-arm64.zip\` |
 | Dedicated server, Windows | \`openBus-$version-server-windows-x64.zip\`, \`openBus-$version-server-windows-arm64.zip\` |
 

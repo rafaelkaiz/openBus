@@ -32,7 +32,6 @@ pub(crate) struct FrameEnv {
     pub no_glass_picture: bool,
     pub mirror_enhanced: bool,
     pub no_puddle_reflections: bool,
-    pub no_rt_frame: bool,
     pub no_ao: bool,
     pub shadow_near_every_frame: bool,
     pub shadow_far_every_frame: bool,
@@ -58,7 +57,6 @@ pub(crate) struct FrameEnv {
     pub no_coronas: bool,
     pub no_glare: bool,
     pub debug_fog_lamps: bool,
-    pub no_rt_grade: bool,
 }
 
 impl FrameEnv {
@@ -71,7 +69,6 @@ impl FrameEnv {
             no_glass_picture: omsi_cfg::flags::OMSI_NO_GLASS_PICTURE.is_set(),
             mirror_enhanced: omsi_cfg::flags::OMSI_MIRROR_ENHANCED.is_set(),
             no_puddle_reflections: omsi_cfg::flags::OMSI_NO_PUDDLE_REFLECTIONS.is_set(),
-            no_rt_frame: omsi_cfg::flags::OMSI_NO_RT_FRAME.is_set(),
             no_ao: omsi_cfg::flags::OMSI_NO_AO.is_set(),
             shadow_near_every_frame: omsi_cfg::flags::OMSI_SHADOW_NEAR_EVERY_FRAME.is_set(),
             shadow_far_every_frame: omsi_cfg::flags::OMSI_SHADOW_FAR_EVERY_FRAME.is_set(),
@@ -95,7 +92,6 @@ impl FrameEnv {
             no_coronas: omsi_cfg::flags::OMSI_NO_CORONAS.is_set(),
             no_glare: omsi_cfg::flags::OMSI_NO_GLARE.is_set(),
             debug_fog_lamps: omsi_cfg::flags::OMSI_DEBUG_FOG_LAMPS.is_set(),
-            no_rt_grade: omsi_cfg::flags::OMSI_NO_RT_GRADE.is_set(),
         }
     }
 }
@@ -146,7 +142,6 @@ pub(crate) struct FrameCtx<'a> {
     pub masked_frame: bool,
     pub grid: [f32; 4],
     pub lamp_shadows: Vec<LampShadow>,
-    pub rt_frame: bool,
     pub ao_on: bool,
     pub prepass_on: bool,
     pub dt: f32,

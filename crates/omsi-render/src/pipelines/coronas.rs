@@ -151,7 +151,7 @@ impl Coronas {
             fragment: Some(wgpu::FragmentState {
                 module: &self.shader,
                 entry_point: Some(fs),
-                targets: &color_targets(f, Some(blend), wgpu::ColorWrites::COLOR, false, false),
+                targets: &color_targets(f, Some(blend), wgpu::ColorWrites::COLOR, false),
                 compilation_options: Default::default(),
             }),
             multiview_mask: None,
@@ -200,7 +200,7 @@ impl Snow {
 
     pub(crate) fn pipeline(&self, device: &wgpu::Device, f: wgpu::TextureFormat, fs: &str, msaa: u32) -> wgpu::RenderPipeline {
         log::info!("renderer: compiling the snowfall shader ({fs})");
-        let targets = color_targets(f, Some(PREMULTIPLIED_SNOW), wgpu::ColorWrites::COLOR, false, false);
+        let targets = color_targets(f, Some(PREMULTIPLIED_SNOW), wgpu::ColorWrites::COLOR, false);
         no_vertex_pipeline("snow", &self.pl, &self.shader, fs, &targets)
             .vs("vs_snow")
             .depth(depth_test(wgpu::CompareFunction::GreaterEqual))

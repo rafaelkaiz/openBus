@@ -1,4 +1,4 @@
-//! The game driven by fingers: a steering wheel (or the phone's tilt), the pedals, the
+//! The game driven by fingers on a touch screen (`OMSI_TOUCH=1`): a steering wheel, the pedals, the
 //! gearbox, the doors, the brakes, the indicators and the horn on the screen, a panel with
 //! the rest of the cab, and the cameras. What no control takes is the cockpit's and the
 //! camera's: a tap works the switch under the finger as a click does, a drag on a switch
@@ -51,7 +51,6 @@ enum Btn {
     /// The Q key, held: the bus's announcement or microphone, whatever its keys put there
     /// (#2107: a phone had no way to play the stop announcement).
     Announce,
-    Tilt,
     Info,
     Navigator,
     InteriorCam,
@@ -68,7 +67,7 @@ impl Btn {
     }
 }
 
-/// The physical layout requested for direct mobile door controls. Button 3 operates
+/// The physical layout requested for direct on-screen door controls. Button 3 operates
 /// both 2 and 3; 4 is not an independent control and must not appear.
 const DIRECT_DOOR_GROUPS: [&[&str]; 3] = [
     &["bus_doorfront0"],
@@ -148,7 +147,6 @@ pub struct Touch {
     brake: f32,
     /// A finger has the wheel (it stays where it is put; let go, it comes back).
     steering: bool,
-    tilt: bool,
     panel: bool,
     hidden: bool,
     /// The two fingers of a pinch: their last distance.
@@ -195,7 +193,6 @@ impl Touch {
             throttle: 0.0,
             brake: 0.0,
             steering: false,
-            tilt: false,
             panel: false,
             hidden: false,
             pinch: None,
@@ -268,37 +265,9 @@ fn info_room(w: f32, pad: f32, left: f32, right: f32, bottom: f32, u: f32) -> [f
 impl App {
     /// Where the controls are, for a picture of `w` x `h` physical pixels, and what they
     /// show now.
-    /// The controls inside the part of the screen nothing covers (an iPhone's island and
-    /// rounded corners, see `platform::safe_insets`): laid out in it, then moved into place.
     fn touch_layout(&mut self, w: f32, h: f32) {
-        let (left, top, right, bottom) = crate::platform::safe_insets();
-        self.touch_layout_in((w - left - right).max(1.0), (h - top - bottom).max(1.0));
-        let t = &mut self.input.touch;
-        t.size = (w, h);
-        if left == 0.0 && top == 0.0 {
-            return;
-        }
-        let d = Vec2::new(left, top);
-        for b in &mut t.buttons {
-            b.rect.x += d.x;
-            b.rect.y += d.y;
-        }
-        for r in [&mut t.throttle_r, &mut t.brake_r, &mut t.clutch_r] {
-            r.x += d.x;
-            r.y += d.y;
-        }
-        t.wheel_c += d;
-        t.stick_c += d;
-        if let Some(room) = t.info_room.as_mut() {
-            room[0] += d.x;
-            room[1] += d.x;
-            room[2] += d.y;
-        }
-        if let Some(gap) = t.top_gap.as_mut() {
-            gap[0] += d.x;
-            gap[1] += d.x;
-            gap[2] += d.y;
-        }
+        self.touch_layout_in(w, h);
+        self.input.touch.size = (w, h);
     }
 
     fn touch_layout_in(&mut self, w: f32, h: f32) {
@@ -309,8 +278,8 @@ impl App {
         let mut u = dpi * (short / 400.0).clamp(0.85, 1.35);
         // ... and no larger than the bottom row fits across: the wheel and the horn on the
         // left, the speed in the middle, the brakes, the pedals (a manual's clutch too) on
-        // the right - in points of the layout below. On a tablet held upright (an iPad mini's
-        // 744 points) the clutch pedal ran under the speed and the horn.
+        // the right - in points of the layout below. On a narrow screen held upright the
+        // clutch pedal ran under the speed and the horn.
         let clutch = self.player.as_ref().is_some_and(|p| p.vehicle.ty.program.manual_gearbox()) && !self.settings.auto_clutch;
         let side = if clutch { 300.0 } else { 238.0 };
         u = u.min(w / (2.0 * (side + 67.0) + 28.0)).max(dpi * 0.7);
@@ -507,7 +476,6 @@ impl App {
                     (Btn::InteriorCam, "airline_seat_recline_normal", "Next seat view", false),
                     (Btn::Navigator, "navigation", "Navigator", self.menus.navigator.as_ref().is_some_and(|n| n.enabled)),
                     (Btn::Info, "info", "Information bar", self.menus.info_bar),
-                    (Btn::Tilt, "screen_rotation", "Tilt steering", t.tilt),
                 ];
                 let cols = 4;
                 let cw = 150.0 * u;
@@ -559,7 +527,7 @@ impl App {
             Role::Brake
         } else if self.player.is_some() && t.stick_r == 0.0 && !t.hidden && t.clutch_r.w > 0.0 && t.clutch_r.pad(6.0 * t.u, 6.0 * t.u).contains(p) {
             Role::Clutch
-        } else if self.player.is_some() && t.stick_r == 0.0 && !t.hidden && !t.tilt && p.distance(t.wheel_c) <= t.wheel_r * 1.15 {
+        } else if self.player.is_some() && t.stick_r == 0.0 && !t.hidden && p.distance(t.wheel_c) <= t.wheel_r * 1.15 {
             {
                 let d = p - t.wheel_c;
                 Role::Wheel(d.y.atan2(d.x), d.length())
@@ -678,7 +646,7 @@ impl App {
             }
             // The shell's pause menu owns its scroll areas (rail, pages and lists).
             // The legacy menu_top belongs to the old renderer, so moving it here no
-            // longer scrolls anything on Android (#2108).
+            // longer scrolls anything (#2108).
             Role::Menu => {
                 if self.input.touch.fingers[k].moved {
                     if self.shell_takes_mouse() {
@@ -855,9 +823,6 @@ impl App {
     }
 
     fn touch_button(&mut self, event_loop: &ActiveEventLoop, b: Btn, down: bool) {
-        if down {
-            crate::platform::buzz(12);
-        }
         match b {
             Btn::Menu => {
                 self.input.touch.panel = false;
@@ -977,12 +942,6 @@ impl App {
                 }
             }
             Btn::Info => self.set_info_bar(!self.menus.info_bar),
-            Btn::Tilt => {
-                self.input.touch.tilt = !self.input.touch.tilt;
-                crate::platform::set_tilt(self.input.touch.tilt);
-                let t = if self.input.touch.tilt { "Tilt steering on: hold the phone like a wheel" } else { "Tilt steering off" };
-                self.touch_note(t);
-            }
         }
     }
 
@@ -993,11 +952,7 @@ impl App {
             return;
         }
         let t = &mut self.input.touch;
-        if t.tilt {
-            if let Some(s) = crate::platform::tilt_steering() {
-                t.steer = s;
-            }
-        } else if !t.steering {
+        if !t.steering {
             // let go: back as the bus's wheel comes back by itself with the keys - the castor's
             // pull, slow standing and brisker rolling (OMSI's steady pace with Steering
             // linearity, less at speed with Dynamic steering), not at all with Old Steering;
@@ -1013,7 +968,7 @@ impl App {
                 t.note = None;
             }
         }
-        let (steer, thr, brk, active) = (steer_curve(t.steer), t.throttle, t.brake, t.steering || t.tilt || t.steer != 0.0);
+        let (steer, thr, brk, active) = (steer_curve(t.steer), t.throttle, t.brake, t.steering || t.steer != 0.0);
         let clu = t.clutch;
         if let Some(p) = self.player.as_mut() {
             let a = &mut p.analog;
@@ -1049,7 +1004,7 @@ impl App {
         // the wheel, the stick and the pedals
         let driving = !t.buttons.is_empty() && t.stick_r == 0.0 && !t.hidden && t.throttle_r.w > 0.0 && t.buttons.iter().any(|b| matches!(b.btn, Btn::Gear(..)));
         if driving {
-            if !t.tilt {
+            {
                 let c = t.wheel_c;
                 let r = t.wheel_r;
                 // every part is drawn once, side by side, never one see-through shape over
@@ -1074,8 +1029,6 @@ impl App {
                 let top = a0 - FRAC_PI_2;
                 pt.arc(c, rim_in, r, top + 0.12, top + TAU - 0.12, part);
                 pt.arc(c, rim_in, r, top - 0.12, top + 0.12, PANEL_ON);
-            } else {
-                pt.text(atlas, fonts, "TILT", 14.0 * u, Weight::Bold, t.wheel_c, Align::Center, DIM);
             }
             for (r, v, name) in [(t.clutch_r, t.clutch, "CLUTCH"), (t.brake_r, t.brake, "BRAKE"), (t.throttle_r, t.throttle, "GAS")] {
                 if r.w <= 0.0 {

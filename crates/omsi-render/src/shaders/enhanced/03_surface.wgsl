@@ -66,16 +66,7 @@ fn perturb_normal(n: vec3<f32>, p: vec3<f32>, uv: vec2<f32>, tn: vec3<f32>) -> v
 struct EnhancedOut {
     @location(0) color: vec4<f32>,
     @location(1) mask: vec4<f32>,
-    //RT @location(2) gbuf: vec4<f32>,
-    //RT @location(3) aux: vec4<f32>,
 };
-
-// Enhanced+ (the window's picture, camera.clouds.w 2): the surface the traced reflections
-// start from - its normal and how much of the reflection lands on the screen (w), its
-// distance from the eye and its roughness, all times that weight (see GBUF_FORMAT). The
-// probe's reflection is left out of the colour there: the traced one is added in its place.
-var<private> rt_gbuf: vec4<f32>;
-var<private> rt_aux: vec4<f32>;
 
 @fragment
 fn fs_enhanced(in: FsIn) -> EnhancedOut {
@@ -102,8 +93,7 @@ fn fs_enhanced(in: FsIn) -> EnhancedOut {
     let mist = select(0.0, glass_fog * MIST_MASK / max(coverage, 1e-3), glass_fog > 0.001);
     let screen_code = select(0.25, 1.0, led > 0.5);
     out.mask = vec4<f32>(select(min(mist, 0.49), 1.0, screen), select(max(led, puddle_weight.y * 0.49), screen_code, screen), puddle_weight.x, coverage);
-    //RT out.gbuf = rt_gbuf;
-    //RT out.aux = rt_aux;
+
     return out;
 }
 

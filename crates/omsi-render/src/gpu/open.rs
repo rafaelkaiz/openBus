@@ -150,17 +150,7 @@ impl Renderer {
         let shadow_size = shadow_size.min(limits.max_texture_dimension_2d / 2).max(256);
         let format = format
             .or_else(|| {
-                surface.map(|s| {
-                    let formats = s.get_capabilities(&adapter).formats;
-                    // (an Android driver lists the plain RGBA8 first: the picture, written in
-                    // linear light for an sRGB target, came out dark and flat)
-                    if cfg!(target_os = "android") {
-                        if let Some(f) = formats.iter().find(|f| f.is_srgb()) {
-                            return *f;
-                        }
-                    }
-                    formats[0]
-                })
+                surface.map(|s| s.get_capabilities(&adapter).formats[0])
             })
             .unwrap_or(wgpu::TextureFormat::Rgba8UnormSrgb);
         // Every target the scene is drawn into with multisampling (the swap chain or mirror
@@ -215,21 +205,7 @@ impl Renderer {
         if !intel_vulkan_safe {
             required_features |= pipeline_cache::wanted(&adapter);
         }
-        // Enhanced+: hardware ray queries where the device has them (Apple silicon from the
-        // M3/A17 on, RTX and RDNA 2 cards and newer through Vulkan and Direct3D 12 - with DXC,
-        // which the Windows build ships beside the game); OMSI_NO_RT=1 leaves them out. Should
-        // the device refuse its work all the same, it falls back to Enhanced (`rt_error`).
-        let ray_query = options.ray_tracing
-            && !intel_vulkan_safe
-            && info.backend != wgpu::Backend::Noop
-            && adapter.features().contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY)
-            && !omsi_cfg::flags::OMSI_NO_RT.is_set();
-        if ray_query {
-            required_features |= wgpu::Features::EXPERIMENTAL_RAY_QUERY;
-            limits = limits.using_acceleration_structure_values(adapter.limits());
-        } else if options.ray_tracing {
-            log::warn!("{}: no hardware ray queries; Enhanced+ is drawn as Enhanced", info.name);
-        }
+
         device_selection::select_array_path(&adapter, &limits, &info);
         log::info!("opening graphics device: {} ({:?}, vendor {:#06x}, device {:#06x}), features {:?}, max buffer {} MB, max storage binding {} MB", info.name, info.backend, info.vendor, info.device, required_features, limits.max_buffer_size / 1_000_000, limits.max_storage_buffer_binding_size as u64 / 1_000_000);
         let (device, queue) = adapter
@@ -242,8 +218,7 @@ impl Renderer {
                 // "Out of memory" in the first frames with the textures well under budget,
                 // #332, #295)
                 memory_hints: if lighter || vram.is_some_and(|v| v <= 4200) { wgpu::MemoryHints::MemoryUsage } else { wgpu::MemoryHints::Performance },
-                // (the ray queries are still an experimental feature of wgpu)
-                experimental_features: if ray_query { unsafe { wgpu::ExperimentalFeatures::enabled() } } else { wgpu::ExperimentalFeatures::disabled() },
+
                 ..Default::default()
             })
             .await
@@ -266,12 +241,7 @@ impl Renderer {
             }
         };
         let supported = |n: u32| targets.iter().all(|&f| takes(flags_of(f), f, n));
-        let wanted = if ray_query && wanted > 4 && !omsi_cfg::flags::OMSI_FULL_GPU.is_set() {
-            log::info!("Enhanced+: {wanted}x MSAA drawn at 4x (8x doubles the ray traced passes' cost and their targets' memory)");
-            4
-        } else {
-            wanted
-        };
+
         let msaa = [wanted, 8, 4, 2, 1]
             .into_iter()
             .filter(|&n| n <= wanted)
@@ -288,10 +258,8 @@ impl Renderer {
             // 16x showed none of it - 16x kept the far dashes narrow where 8x smeared them
             // sideways - so 16x is the player's choice again, 8x the default)
             anisotropy: options.anisotropy.clamp(1, 16),
-            ray_tracing: ray_query,
             ..options
         };
-        RT_BUFFERS.store(ray_query, std::sync::atomic::Ordering::Relaxed);
         let bc = device
             .features()
             .contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
@@ -412,19 +380,15 @@ impl Renderer {
         options: RenderOptions,
         mesh_pages: bool,
     ) -> Result<Renderer> {
-        // As few builds as can be: each one compiles every shader again, and four of them in
-        // a row - a phone whose driver failed the first went through them all - kept the
-        // launcher from opening for a minute until Android closed it (#1708, since 0.2.4).
-        // What worked on this adapter before is remembered (`fallback_store`) and tried first;
+        // As few builds as can be: each one compiles every shader again. What worked on this adapter before is remembered (`fallback_store`) and tried first;
         // after a failure the one most likely to work (no multisampling, basic pipelines).
         let found = fallback_load(name);
         let remembered = found.map(|(m, b, _)| (m, b));
         let mut attempts: Vec<(u32, bool)> = match found {
-            // (a computer tries the full set again once with every new version of the game:
+            // (the full set is tried again once with every new version of the game:
             // remembered for good, one failure - a driver of the time, a device lost once -
-            // took the snowfall off DirectX 12 for ever; a phone keeps to what worked, its
-            // second build took long enough for Android to close the app, #1708)
-            Some((m, true, false)) if !cfg!(any(target_os = "android", target_os = "ios")) => vec![(m.min(options.msaa).max(1), false), (m.min(options.msaa).max(1), true), (1, true)],
+            // took the snowfall off DirectX 12 for ever)
+            Some((m, true, false)) => vec![(m.min(options.msaa).max(1), false), (m.min(options.msaa).max(1), true), (1, true)],
             // (and the multisampling chosen: one failure of it - a driver of the time, a
             // device lost while building - kept a computer at 1x MSAA for good, whatever the
             // options said, #2597)
@@ -432,15 +396,13 @@ impl Renderer {
             // once per version whatever comes of it: failed, it is not made again at every
             // start; crashing the driver or losing the device, the next start keeps to what
             // worked (see the device-lost path in `new_on`).
-            Some((m, b, false)) if !cfg!(any(target_os = "android", target_os = "ios")) && m < options.msaa => {
+            Some((m, b, false)) if m < options.msaa => {
                 fallback_store(name, Some((m, b)));
                 MSAA_RETRY.store(true, std::sync::atomic::Ordering::Relaxed);
                 vec![(options.msaa, b), (m.max(1), b), (1, true)]
             }
             Some((m, b, _)) => vec![(m.min(options.msaa).max(1), b), (1, true)],
-            // (a phone starts with the basic set: the full one failed on Adreno and the
-            // second build after it took long enough for Android to close the app)
-            None if cfg!(any(target_os = "android", target_os = "ios")) => vec![(options.msaa, true), (1, true)],
+
             None => vec![(options.msaa, false), (1, false), (1, true)],
         };
         attempts.dedup();
@@ -505,7 +467,6 @@ impl Renderer {
     ) -> Renderer {
         use pipelines::{coronas, defaults, enhanced, errors, mip, overlays, passes, post, scene, shadows, sky, ssao, upscale};
         let (msaa, shadow_size) = (options.msaa, options.shadow_size);
-        RT_GBUF.store(options.ray_tracing, std::sync::atomic::Ordering::Relaxed);
         let errors = errors::install(&device, format, &options);
         let leave_out_enhanced = passes::leave_out_enhanced(&options, &adapter_name);
         if sixteen_texture_units() && !options.no_enhanced && !options.preview_only {
@@ -537,7 +498,6 @@ impl Renderer {
         let puddles = (!gl && !passes.leave_out_enhanced).then(|| {
             puddles::Pipelines::new(&device, &scene.shader, &scene.camera_layout, &scene.material_layout)
         });
-        let rt = options.ray_tracing.then(|| rt::RayTracer::new(&device));
         let cookie_atlas = cookies::CookieAtlas::new();
         Renderer {
             targets: Targets {
@@ -636,7 +596,6 @@ impl Renderer {
             },
             errors: GpuErrors {
                 gpu_error: errors.gpu_error,
-                rt_error: errors.rt_error,
                 out_of_memory: errors.out_of_memory,
                 device_lost: errors.device_lost,
             },
@@ -706,7 +665,6 @@ impl Renderer {
             },
             pending_meshes: Default::default(),
             freed: std::cell::OnceCell::new(),
-            rt,
             mesh_pages: false,
         }
     }

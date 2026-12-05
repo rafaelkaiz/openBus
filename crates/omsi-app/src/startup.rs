@@ -282,8 +282,7 @@ fn angle_available() -> bool {
     })
 }
 
-/// The graphics interfaces in the order they are tried: Metal on a Mac, an iPhone and an
-/// iPad; on Windows DirectX
+/// The graphics interfaces in the order they are tried: Metal on a Mac; on Windows DirectX
 /// 12 first (the Windows drivers' best-kept path: on Vulkan they reset the device -
 /// "the graphics device was lost" - far more often), then Vulkan, then OpenGL for a card
 /// without either (a GeForce GT 530), then OpenGL ES on ANGLE over DirectX 11 when its DLLs
@@ -291,7 +290,7 @@ fn angle_available() -> bool {
 /// OMSI_BACKEND=vulkan|dx12|gl|angle puts one first: a driver whose Vulkan misbehaves is
 /// got round.
 pub(crate) fn backend_order() -> Vec<GraphicsApi> {
-    if cfg!(any(target_os = "macos", target_os = "ios")) {
+    if cfg!(target_os = "macos") {
         return vec![GraphicsApi::Native(wgpu::Backends::METAL)];
     }
     let settings = crate::settings::Settings::load();
@@ -695,9 +694,7 @@ pub(crate) fn window_icon() -> Option<winit::window::Icon> {
 /// starts from its own.)
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SessionSettings {
-    /// Enhanced+ (ray tracing) asked for by `--enhanced-plus` or OMSI_ENHANCED_PLUS=1
-    /// whatever the settings say (see `Settings::render_options`).
-    pub(crate) enhanced_plus: bool,
+
     /// Enhanced graphics, and the Vanilla graphics (see `scene::host::GraphicsKind`).
     pub(crate) enhanced: bool,
     pub(crate) classic: bool,
@@ -712,17 +709,15 @@ pub(crate) struct SessionSettings {
 
 impl Default for SessionSettings {
     fn default() -> SessionSettings {
-        SessionSettings { enhanced_plus: false, enhanced: false, classic: false, clouds: true, sound_scenery: 1.0, mirror_size: 256, rain_quality: 2 }
+        SessionSettings { enhanced: false, classic: false, clouds: true, sound_scenery: 1.0, mirror_size: 256, rain_quality: 2 }
     }
 }
 
 impl SessionSettings {
     /// A game session's: the settings, the arguments and the switches.
     pub(crate) fn for_session(settings: &crate::settings::Settings, args: &crate::Args) -> SessionSettings {
-        let plus = args.enhanced_plus || omsi_cfg::flags::OMSI_ENHANCED_PLUS.is_set();
-        let enhanced = settings.enhanced || args.enhanced || plus || omsi_cfg::flags::OMSI_ENHANCED.is_set();
+        let enhanced = settings.enhanced || args.enhanced || omsi_cfg::flags::OMSI_ENHANCED.is_set();
         SessionSettings {
-            enhanced_plus: plus,
             enhanced,
             classic: settings.classic() && !enhanced,
             clouds: SessionSettings::clouds_of(settings),
@@ -735,7 +730,6 @@ impl SessionSettings {
     /// The launcher's showroom: drawn the way the game will be, from the settings.
     pub(crate) fn for_showroom(settings: &crate::settings::Settings) -> SessionSettings {
         SessionSettings {
-            enhanced_plus: false,
             enhanced: settings.enhanced || omsi_cfg::flags::OMSI_ENHANCED.is_set(),
             classic: settings.classic(),
             clouds: SessionSettings::clouds_of(settings),
@@ -748,11 +742,9 @@ impl SessionSettings {
         settings.clouds && !omsi_cfg::flags::OMSI_NO_CLOUDS.is_set()
     }
 
-    /// The renderer's options: the settings', with ray tracing when Enhanced+ is asked for
-    /// whatever they say.
+    /// The renderer's options: the settings'.
     pub(crate) fn render_options(&self, settings: &crate::settings::Settings) -> omsi_render::RenderOptions {
-        let o = settings.render_options();
-        omsi_render::RenderOptions { ray_tracing: o.ray_tracing || self.enhanced_plus, ..o }
+        settings.render_options()
     }
 
     /// The world's settings from these (see `scene::host::SceneSettings`).

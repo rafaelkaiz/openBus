@@ -286,15 +286,8 @@ struct ControlsPage: View {
     @Environment(LauncherStore.self) private var store
 
     var body: some View {
-        let touch = store.platform == "ios"
-        PageScroll("Controls", subtitle: touch ? "Touch, tilt and game controllers." : "Keys, wheels and gamepads.") {
+        PageScroll("Controls", subtitle: "Keys, wheels and gamepads.") {
             TwoColumns {
-                if touch {
-                    Card("Touch controls") {
-                        SettingSelect(label: "Door buttons", key: "touch_door_mode", options: [("standard", "Standard (physical doors)"), ("direct", "Direct OMSI triggers")])
-                        Text("Tilt steering is switched in the game (the steering wheel button). A game controller (Xbox, PlayStation, MFi) works as soon as it is connected.").font(.inter(13)).foregroundStyle(Theme.muted)
-                    }
-                }
                 Card("Key bindings") {
                     Notice(text: String(localized: "The keys of the game are OMSI's Inputs/keyboard.cfg: the openBus launcher of Windows and Linux sets them on its Controls page, which reads and writes the same file."))
                     SettingSelect(label: "Driving keys", key: "drive_keys", options: [("omsi", "Custom controls"), ("simple", "W A S D + arrows"), ("wasd", "W A S D only"), ("arrows", "Arrow keys only")])
@@ -522,9 +515,7 @@ struct SetupPage: View {
                 if !store.snapshot.root_ok {
                     Notice(text: store.snapshot.root_problem.isEmpty ? String(localized: "The original OMSI 2 was not found.") : store.snapshot.root_problem, kind: .danger)
                 }
-                Field("OMSI 2 folder", help: Platform.isPhone
-                    ? String(localized: "Copy a complete OMSI 2 (the folder with Omsi.exe, maps and Vehicles) into openBus in the Files app (On My iPhone / iPad), or from a Mac's Finder over a cable, and choose it here. A copy on iCloud Drive or a USB drive can be chosen as well.")
-                    : String(localized: "The OMSI 2 folder is the one with maps and Vehicles in it (any complete installation).")) {
+                Field("OMSI 2 folder", help: String(localized: "The OMSI 2 folder is the one with maps and Vehicles in it (any complete installation).")) {
                     HStack(spacing: 8) {
                         InputField(prompt: "/path/to/OMSI 2", text: $root) { store.act("root", ["path": root]) }
                         Button("Browse") {

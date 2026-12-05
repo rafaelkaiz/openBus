@@ -219,19 +219,17 @@ enum Picture {
 
 /// A small or shared graphics chip (the processor's graphics outside a Mac, a phone, a
 /// card of up to 2.5 GB, on OpenGL one whose name tells it shared or whose memory nothing
-/// tells) is a weak one; a card of up to 4 GB, and an iPhone's or an iPad's, a modest one.
+/// tells) is a weak one; a card of up to 4 GB a modest one.
 /// (The settings' "High" on such a machine ran out of memory or at a dozen frames a second.)
 fn picture(backend: wgpu::Backend, device_type: wgpu::DeviceType, name: &str, vram: Option<u64>) -> Picture {
     let gl = backend == wgpu::Backend::Gl;
     let shared = if gl { shared_chip_by_name(name) } else { None };
     let weak = (gl && (shared == Some(true) || vram.is_none()))
-        // (a phone's chip, whatever type its driver reports: some say "other")
-        || cfg!(target_os = "android")
         || (device_type == wgpu::DeviceType::IntegratedGpu && backend != wgpu::Backend::Metal)
         || vram.is_some_and(|v| v <= 2560);
     if weak {
         Picture::Weak
-    } else if vram.is_some_and(|v| v <= 4200) || cfg!(target_os = "ios") {
+    } else if vram.is_some_and(|v| v <= 4200) {
         Picture::Modest
     } else {
         Picture::AsAsked
@@ -408,7 +406,6 @@ impl Renderer {
         }
         for h in t.hdr_targets.values() {
             bytes += some(&h.msaa_view) + view(&h.view) + some(&h.mask_msaa) + view(&h.mask) + view(&h.ldr);
-            bytes += h.gbuf.iter().flatten().map(|(m, r)| some(m) + view(r)).sum::<u64>();
             bytes += h.down.iter().chain(&h.up).map(view).sum::<u64>();
         }
         bytes += t.scale_targets.values().map(|(v, _)| view(v)).sum::<u64>();
@@ -440,7 +437,7 @@ impl Renderer {
     }
 }
 
-#[cfg(all(test, not(target_os = "android")))]
+#[cfg(test)]
 mod tests {
     use super::{chip_name, dxgi_names_card, one_card, picture, rest_of_card, shared_chip_by_name, GpuMemory, Picture};
     use wgpu::{Backend, DeviceType};

@@ -472,7 +472,7 @@ impl ApplicationHandler for App {
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         crate::game_lists::flush_settings(true);
         self.finish_session();
-        // (with the pipelines made since the start: puddles, Enhanced+)
+        // (with the pipelines made since the start: puddles)
         omsi_render::pipeline_cache::save();
         // ("playing now" ends with the game)
         self.integrations.presence = None;

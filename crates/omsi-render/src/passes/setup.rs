@@ -48,16 +48,14 @@ impl Renderer {
                 view_formats: &[],
             });
         }
-        if self.errors.rt_error.load(std::sync::atomic::Ordering::Relaxed) {
-            self.fall_back_without_ray_tracing(scene);
-        } else if self.errors.gpu_error.load(std::sync::atomic::Ordering::Relaxed) {
+        if self.errors.gpu_error.load(std::sync::atomic::Ordering::Relaxed) {
             self.fall_back_to_single_sample(scene);
         }
         true
     }
 
-    /// The frame's modes (render scale, Enhanced, the reflections, the prepass, ray
-    /// tracing) and the targets they need, the lights, coronas and smoke prepared.
+    /// The frame's modes (render scale, Enhanced, the reflections, the prepass) and the
+    /// targets they need, the lights, coronas and smoke prepared.
     pub(crate) fn begin_frame<'a>(&mut self, scene: &mut Scene, env: FrameEnv, a: FrameArgs<'a>, clock: &mut StageClock) -> FrameCtx<'a> {
         let FrameArgs { target, width, height, camera, lighting, with_overlays, exclude_texture, projection, second_eye } = a;
         // render origin: the camera position rounded to 100 m, kept while the camera stays near it
@@ -131,10 +129,7 @@ impl Renderer {
             self.prepare_smoke(scene, camera.position);
         }
         // ambient occlusion only for the real picture, not for the mirrors
-        // Enhanced+: the window's picture traces its sun shadow and ambient occlusion (not the
-        // mirrors, a headset's eyes or a triple screen's panels: they keep the shadow map)
-        let rt_frame = self.rt.is_some() && enhanced && with_overlays && projection.is_none() && !env.no_rt_frame;
-        let ao_on = with_overlays && self.rt.is_none() && self.options.ssao && self.ssao_pipeline.is_some() && !env.no_ao;
+        let ao_on = with_overlays && self.options.ssao && self.ssao_pipeline.is_some() && !env.no_ao;
         // the enhanced path's shading is costly: the depth prepass keeps it to the visible
         // surface (without multisampling, see `share_depth`)
         let prepass_on = ao_on || puddles_wanted || glass_on || (enhanced && (with_overlays || xr_view)) || (self.depth_readback && projection.is_none());
@@ -145,10 +140,7 @@ impl Renderer {
             scene.camera_bind_group = None;
             self.targets.hdr_targets.clear();
         }
-        if rt_frame && self.rt.as_mut().is_some_and(|rt| rt.ensure_targets(&self.device, width, height)) {
-            // the camera bind group must point at the new lighting texture
-            scene.camera_bind_group = None;
-        }
+
         if masked_frame {
             self.hdr_targets(width, height);
         }
@@ -206,7 +198,6 @@ impl Renderer {
             masked_frame,
             grid,
             lamp_shadows,
-            rt_frame,
             ao_on,
             prepass_on,
             dt,
@@ -214,12 +205,11 @@ impl Renderer {
         }
     }
 
-    /// The camera's uniforms (and the light maps' place), the ray tracing's preparation,
-    /// the lamps' light on the view and the sky. Returns the view-projection matrix, the
+    /// The camera's uniforms (and the light maps' place), the lamps' light on the view and the sky. Returns the view-projection matrix, the
     /// uniform and whether the reflection probe is redrawn this frame.
     pub(crate) fn frame_uniforms(&mut self, scene: &Scene, f: &FrameCtx, sh: &ShadowPlan, clock: &mut StageClock) -> (Mat4, CameraUniform, bool) {
         let (camera, lighting, ro, cam_rel, aspect) = (f.camera, f.lighting, f.ro, f.cam_rel, f.aspect);
-        let (enhanced, lead_view, rt_frame, ao_on, glass_on, shadows) = (f.enhanced, f.lead_view, f.rt_frame, f.ao_on, f.glass_on, sh.shadows);
+        let (enhanced, lead_view, ao_on, glass_on, shadows) = (f.enhanced, f.lead_view, f.ao_on, f.glass_on, sh.shadows);
         let lamp_shadows = &f.lamp_shadows;
         let vp_mat = f
             .projection
@@ -288,8 +278,7 @@ impl Renderer {
                 lighting.cloud_density,
                 lighting.cloud_offset[0],
                 lighting.cloud_offset[1],
-                // (2: the traced lighting, full size, see `ao_at`)
-                if rt_frame { 2.0 } else if ao_on { 1.0 } else { 0.0 },
+                if ao_on { 1.0 } else { 0.0 },
             ],
             // (w: the heading the sphere maps are laid out by in the headset, see
             // `set_env_heading`; flagged by cam_up.w)
@@ -369,11 +358,7 @@ impl Renderer {
         };
         self.queue
             .write_buffer(&self.camera_buf, 0, bytemuck::bytes_of(&cu));
-        if rt_frame {
-            let proj = Mat4::perspective_rh(camera.fov_deg.to_radians(), aspect, camera.far, camera.near);
-            self.prepare_ray_tracing(scene, camera, lighting, vp_mat, proj, f.width, f.height, f.dt);
-            clock.stage(self, "ray tracing", "mirror.ray tracing");
-        }
+
         // (a mirror takes the window's light - its own call would move the exposure on -
         // unless it comes before the window's first frame)
         if enhanced && lead_view {
