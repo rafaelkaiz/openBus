@@ -23,33 +23,24 @@
 
 use std::path::{Path, PathBuf};
 
-pub mod cache_activity;
-pub mod cache_budget;
 pub mod codepage;
 pub mod collate;
-pub mod copied_install;
 pub mod flags;
-pub mod install_search;
-mod keywords;
 pub mod lang;
-mod mods;
+mod keywords;
 pub mod number;
-pub mod overrides;
-pub mod panic_guard;
 pub mod par;
-pub mod profile_keys;
-pub mod publisher;
 pub mod radio;
-pub mod template;
-pub mod transport;
-pub mod upscaler_files;
+pub mod panic_guard;
+pub mod profile_keys;
 pub mod vfs;
+pub mod install_search;
+pub mod copied_install;
 mod walk;
+use walk::{pop_within, resolve_existing};
 pub use install_search::find_original_install;
-pub use mods::{mod_dirs, mount_mod_dirs};
 pub use number::{parse_f32, parse_f64, parse_i32, parse_i64};
 pub use vfs::{add_content_zip, mount_zip};
-use walk::{pop_within, resolve_existing};
 
 /// Decode raw file bytes with OMSI's encoding rules.
 pub fn decode_text(bytes: &[u8]) -> String {
@@ -112,35 +103,20 @@ pub struct CfgFile {
 impl CfgFile {
     pub fn read(path: impl AsRef<Path>) -> Result<Self, CfgError> {
         let path = path.as_ref();
-        let bytes = vfs::read(path).map_err(|e| CfgError::Io {
-            path: path.to_path_buf(),
-            source: e,
-        })?;
+        let bytes = vfs::read(path).map_err(|e| CfgError::Io { path: path.to_path_buf(), source: e })?;
         Ok(Self::from_bytes(path, &bytes))
     }
 
     pub fn from_bytes(path: impl AsRef<Path>, bytes: &[u8]) -> Self {
-        Self {
-            path: path.as_ref().to_path_buf(),
-            lines: split_lines(&decode_text(bytes)),
-        }
+        Self { path: path.as_ref().to_path_buf(), lines: split_lines(&decode_text(bytes)) }
     }
 
     pub fn from_str(path: impl AsRef<Path>, text: &str) -> Self {
-        Self {
-            path: path.as_ref().to_path_buf(),
-            lines: split_lines(text),
-        }
+        Self { path: path.as_ref().to_path_buf(), lines: split_lines(text) }
     }
 
     pub fn reader(&self) -> CfgReader<'_> {
-        CfgReader {
-            file: self,
-            pos: 0,
-            block_line: 0,
-            rule: KeywordRule::Exact,
-            disabled_blocks: false,
-        }
+        CfgReader { file: self, pos: 0, block_line: 0, rule: KeywordRule::Exact, disabled_blocks: false }
     }
 
     /// Directory the file lives in (for resolving relative paths in it).
@@ -179,10 +155,7 @@ fn omsi_spelling(name: &str) -> Option<&'static str> {
     if let Ok(i) = keywords::MIXED_CASE.binary_search_by(|k| cmp_lower(k, key)) {
         return Some(keywords::MIXED_CASE[i]);
     }
-    keywords::LOWER_CASE
-        .binary_search(&key)
-        .ok()
-        .map(|i| keywords::LOWER_CASE[i])
+    keywords::LOWER_CASE.binary_search(&key).ok().map(|i| keywords::LOWER_CASE[i])
 }
 
 /// `a.to_ascii_lowercase().cmp(b)` without allocating.
@@ -199,11 +172,7 @@ pub fn keyword_of(line: &str) -> Option<&str> {
 
 /// [`keyword_of`] for a loader with its own rule.
 pub fn keyword_with(line: &str, rule: KeywordRule) -> Option<&str> {
-    let t = if rule == KeywordRule::TrimEnd {
-        line.trim_end_matches(hof_trailing)
-    } else {
-        line
-    };
+    let t = if rule == KeywordRule::TrimEnd { line.trim_end_matches(hof_trailing) } else { line };
     if t.len() < 2 || t.as_bytes()[0] != b'[' || !t.ends_with(']') {
         return None;
     }
@@ -289,12 +258,7 @@ impl<'a> CfgReader<'a> {
     /// affixes out (`[registration_automatic]` straight before `[model]`, the Urumqi AI cars)
     /// must not have the `[model]` read as one of them.
     pub fn param_line(&mut self) -> &'a str {
-        if self
-            .file
-            .lines
-            .get(self.pos)
-            .is_some_and(|l| keyword_with(l, self.rule).is_some())
-        {
+        if self.file.lines.get(self.pos).is_some_and(|l| keyword_with(l, self.rule).is_some()) {
             ""
         } else {
             self.line()
@@ -385,11 +349,7 @@ impl<'a> CfgReader<'a> {
         let mut v: Vec<i32> = (0..n).map(|_| self.i32()).collect();
         while self.pos < self.file.lines.len() {
             let l = self.file.lines[self.pos].trim();
-            let whole = !l.is_empty()
-                && l.strip_prefix('-')
-                    .unwrap_or(l)
-                    .chars()
-                    .all(|c| c.is_ascii_digit());
+            let whole = !l.is_empty() && l.strip_prefix('-').unwrap_or(l).chars().all(|c| c.is_ascii_digit());
             if !whole || keyword_with(self.file.lines[self.pos].as_str(), self.rule).is_some() {
                 break;
             }
@@ -501,11 +461,7 @@ pub fn windows_components(rel: &str) -> Vec<&str> {
         }
         // a path ending in a separator has an empty last part, so its last folder counts
         // as a folder here
-        let c = if i + 1 == n {
-            c.trim_end_matches(['.', ' '])
-        } else {
-            c.strip_suffix('.').unwrap_or(c)
-        };
+        let c = if i + 1 == n { c.trim_end_matches(['.', ' ']) } else { c.strip_suffix('.').unwrap_or(c) };
         if !c.is_empty() {
             out.push(c);
         }
@@ -514,10 +470,8 @@ pub fn windows_components(rel: &str) -> Vec<&str> {
 }
 
 /// How names compare, as on Windows: without regard to case (letters beyond ASCII too -
-/// `Bahnübergang` is `BAHNÜBERGANG`), and in one Unicode form (NFC). Also the form a bus's
-/// file keys take in its fingerprint (the game's `lan_mods::identity`), so a name stored
-/// decomposed on a Mac is the same file there as here.
-pub fn name_key(name: &str) -> String {
+/// `Bahnübergang` is `BAHNÜBERGANG`).
+fn name_key(name: &str) -> String {
     if name.is_ascii() {
         name.to_ascii_lowercase()
     } else {
@@ -533,9 +487,7 @@ pub fn name_key(name: &str) -> String {
 /// after an add-on was unpacked next to the original folders) - a name means any of them.
 type Listing = std::sync::Arc<std::collections::HashMap<String, Vec<std::ffi::OsString>>>;
 // (read far more often than added to, by the loaders side by side: a lock for readers)
-static LISTINGS: std::sync::OnceLock<
-    std::sync::RwLock<std::collections::HashMap<PathBuf, Listing>>,
-> = std::sync::OnceLock::new();
+static LISTINGS: std::sync::OnceLock<std::sync::RwLock<std::collections::HashMap<PathBuf, Listing>>> = std::sync::OnceLock::new();
 /// Bumped whenever content may have come or gone (a root added or taken away, a mod
 /// installed while the game runs): the caches of what is where start afresh.
 static CONTENT_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -549,18 +501,6 @@ pub fn content_changed() {
     }
 }
 
-/// Content came at `at` alone (a sealed mount of one bus, see `vfs::mount_sealed`): only the
-/// listings of `at`, of what is inside it and of the folders above it are read again. Unlike
-/// `content_changed`, the caches of lookups elsewhere (textures, depot files) are kept and
-/// the generation stays: every bus fetched from another player emptied them all.
-pub fn content_added_at(at: &Path) {
-    if let Some(l) = LISTINGS.get() {
-        l.write()
-            .unwrap_or_else(|e| e.into_inner())
-            .retain(|dir, _| !(at.starts_with(dir) || dir.starts_with(at)));
-    }
-}
-
 /// How often the content changed so far (a cache of lookups keeps its misses only as
 /// long as this stays the same).
 pub fn content_generation() -> u64 {
@@ -571,26 +511,15 @@ pub fn content_generation() -> u64 {
 /// the `.png` beside an `.fbx`), by the bare file name its material gives: the texture
 /// lookup takes them when the usual folders have no picture of that name. The material
 /// keeps the bare name, so the `[matl]` lines of a model's `.cfg` find it as in OMSI.
-static MODEL_TEXTURES: std::sync::RwLock<Option<std::collections::HashMap<String, PathBuf>>> =
-    std::sync::RwLock::new(None);
+static MODEL_TEXTURES: std::sync::RwLock<Option<std::collections::HashMap<String, PathBuf>>> = std::sync::RwLock::new(None);
 
 pub fn register_model_texture(name: &str, path: PathBuf) {
-    MODEL_TEXTURES
-        .write()
-        .unwrap()
-        .get_or_insert_with(std::collections::HashMap::new)
-        .entry(name.to_lowercase())
-        .or_insert(path);
+    MODEL_TEXTURES.write().unwrap().get_or_insert_with(std::collections::HashMap::new).entry(name.to_lowercase()).or_insert(path);
 }
 
 /// The picture a model brought for the bare name `name` (see [`register_model_texture`]).
 pub fn model_texture(name: &str) -> Option<PathBuf> {
-    MODEL_TEXTURES
-        .read()
-        .unwrap()
-        .as_ref()?
-        .get(&name.trim().to_lowercase())
-        .cloned()
+    MODEL_TEXTURES.read().unwrap().as_ref()?.get(&name.trim().to_lowercase()).cloned()
 }
 
 /// The entries of a directory by [`name_key`], listed once.
@@ -599,8 +528,7 @@ fn dir_listing(dir: &Path) -> Listing {
     if let Some(l) = cache.read().unwrap().get(dir) {
         return l.clone();
     }
-    let mut map: std::collections::HashMap<String, Vec<std::ffi::OsString>> =
-        std::collections::HashMap::new();
+    let mut map: std::collections::HashMap<String, Vec<std::ffi::OsString>> = std::collections::HashMap::new();
     let entries = vfs::list_dir(dir).unwrap_or_default();
     for (name, _) in &entries {
         // every spelling, not the last one read: one that held the rest of a path used to be
@@ -621,8 +549,7 @@ fn dir_listing(dir: &Path) -> Listing {
     // every real name
     for (name, _) in &entries {
         for v in codepage::name_variants(&name.to_string_lossy()) {
-            map.entry(name_key(&v))
-                .or_insert_with(|| vec![name.clone()]);
+            map.entry(name_key(&v)).or_insert_with(|| vec![name.clone()]);
         }
     }
     let l = std::sync::Arc::new(map);
@@ -645,10 +572,7 @@ fn candidates_in_dir(dir: &Path, name: &str) -> Vec<std::ffi::OsString> {
             .unwrap_or_default();
     }
     // the folder spells it exactly as asked: that one is meant
-    if let Some(i) = out
-        .iter()
-        .position(|n| n.as_os_str() == std::ffi::OsStr::new(name))
-    {
+    if let Some(i) = out.iter().position(|n| n.as_os_str() == std::ffi::OsStr::new(name)) {
         out.swap(0, i);
     }
     out
@@ -722,20 +646,14 @@ pub fn mark_sandbox(root: PathBuf) {
 
 /// Does `path` lie in a sandbox root (see [`mark_sandbox`])?
 pub fn is_sandbox(path: &Path) -> bool {
-    SANDBOX_ROOTS
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|r| path.starts_with(r))
+    SANDBOX_ROOTS.lock().unwrap().iter().any(|r| path.starts_with(r))
 }
 
 /// The first content root (in the order they are searched) that has `rel`, and the file
 /// or folder found there (case-insensitive, as Windows reads the folder).
 pub fn find_in_roots(rel: &str) -> Option<(PathBuf, PathBuf)> {
     let comps = windows_components(rel);
-    content_roots()
-        .into_iter()
-        .find_map(|r| resolve_existing(&r, &comps).map(|p| (r, p)))
+    content_roots().into_iter().find_map(|r| resolve_existing(&r, &comps).map(|p| (r, p)))
 }
 
 pub fn content_roots() -> Vec<PathBuf> {
@@ -749,22 +667,13 @@ pub fn content_roots() -> Vec<PathBuf> {
 /// listing must see both.
 pub fn mirrored_dirs(dir: &Path) -> Vec<PathBuf> {
     let roots = content_roots();
-    let Some(suffix) = owner_root(dir, &roots).and_then(|r| dir.strip_prefix(r).ok()) else {
-        return vec![dir.to_path_buf()];
-    };
+    let Some(suffix) = owner_root(dir, &roots).and_then(|r| dir.strip_prefix(r).ok()) else { return vec![dir.to_path_buf()] };
     // a real folder: its names as they are
-    let rel: Vec<String> = suffix
-        .components()
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-        .collect();
+    let rel: Vec<String> = suffix.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
     let rel: Vec<&str> = rel.iter().map(|s| s.as_str()).collect();
     let mut out: Vec<PathBuf> = Vec::new();
     for r in &roots {
-        let found = if rel.is_empty() {
-            Some(r.clone())
-        } else {
-            resolve_existing(r, &rel)
-        };
+        let found = if rel.is_empty() { Some(r.clone()) } else { resolve_existing(r, &rel) };
         if let Some(p) = found.filter(|p| vfs::is_dir(p)) {
             if !out.contains(&p) {
                 out.push(p);
@@ -781,24 +690,7 @@ pub fn mirrored_dirs(dir: &Path) -> Vec<PathBuf> {
 /// mounted from `<content>/Archives` lies inside the content folder, and a path inside the
 /// archive is the archive's, not the content folder's.
 fn owner_root<'a>(path: &Path, roots: &'a [PathBuf]) -> Option<&'a PathBuf> {
-    roots
-        .iter()
-        .filter(|r| path.starts_with(r))
-        .max_by_key(|r| r.components().count())
-}
-
-/// A file as OMSI names it relative to a content root (`Vehicles/Bus/bus.bus`), with `/`
-/// separators. A path already relative to the game root is returned as it is; an absolute
-/// path outside every content root is not one of OMSI's files and gives None.
-pub fn content_relative(path: &Path) -> Option<String> {
-    if path.is_relative() {
-        return Some(path.to_string_lossy().replace('\\', "/"));
-    }
-    let roots = content_roots();
-    let owner = owner_root(path, &roots)?;
-    path.strip_prefix(owner)
-        .ok()
-        .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+    roots.iter().filter(|r| path.starts_with(r)).max_by_key(|r| r.components().count())
 }
 
 /// The same relative location of `base` under `root` (None if `base` belongs to `root`
@@ -878,23 +770,16 @@ fn overlays_package(over: &Path, owner: &Path, package: &str) -> bool {
     static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<Key, bool>>> =
         std::sync::OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
-    let key = (
-        over.to_path_buf(),
-        owner.to_path_buf(),
-        package.to_ascii_lowercase(),
-    );
+    let key = (over.to_path_buf(), owner.to_path_buf(), package.to_ascii_lowercase());
     if let Some(v) = cache.lock().unwrap().get(&key) {
         return *v;
     }
     // (a root without the pack at all is only where the lookup starts: `--bus` is resolved
     // from the installation's root)
     let comps: Vec<&str> = package.split('/').collect();
-    let owner_has = resolve_existing(owner, &comps)
-        .map(|d| vfs::is_dir(&d))
-        .unwrap_or(false);
+    let owner_has = resolve_existing(owner, &comps).map(|d| vfs::is_dir(&d)).unwrap_or(false);
     let theirs = package_definitions(over, package);
-    let ok =
-        !owner_has || theirs.is_empty() || theirs.is_subset(&package_definitions(owner, package));
+    let ok = !owner_has || theirs.is_empty() || theirs.is_subset(&package_definitions(owner, package));
     cache.lock().unwrap().insert(key, ok);
     ok
 }
@@ -917,9 +802,7 @@ pub fn missing_vehicle_pack(path: &Path) -> Option<String> {
         return None;
     }
     let installed = roots.iter().any(|r| {
-        resolve_existing(r, &["Vehicles", pack.as_str()])
-            .map(|d| vfs::is_dir(&d))
-            .unwrap_or(false)
+        resolve_existing(r, &["Vehicles", pack.as_str()]).map(|d| vfs::is_dir(&d)).unwrap_or(false)
     });
     (!installed).then_some(pack)
 }
@@ -929,11 +812,7 @@ pub fn missing_vehicle_pack(path: &Path) -> Option<String> {
 /// and the installed mods.
 pub fn content_dirs(rel: &str) -> Vec<PathBuf> {
     let rel = windows_components(rel);
-    content_roots()
-        .iter()
-        .filter_map(|r| resolve_existing(r, &rel))
-        .filter(|p| vfs::is_dir(p))
-        .collect()
+    content_roots().iter().filter_map(|r| resolve_existing(r, &rel)).filter(|p| vfs::is_dir(p)).collect()
 }
 
 /// Directory entries of `rel` (relative to a content root) merged over all roots; an
@@ -988,11 +867,7 @@ pub fn resolve_path(base: &Path, rel: &str) -> PathBuf {
         // the folder's listing, kept from the first time, has the name spelled just so:
         // the path as asked for, which the file system would only confirm (a look on the
         // disk for every component of every path was most of a lookup's time)
-        if dir_listing(&cur).get(&name_key(comp)).is_some_and(|names| {
-            names
-                .iter()
-                .any(|n| n.as_os_str() == std::ffi::OsStr::new(comp))
-        }) {
+        if dir_listing(&cur).get(&name_key(comp)).is_some_and(|names| names.iter().any(|n| n.as_os_str() == std::ffi::OsStr::new(comp))) {
             cur.push(comp);
             continue;
         }
@@ -1068,10 +943,7 @@ pub fn missing_original_essentials(root: &Path) -> Vec<String> {
     // that said the game was not there)
     let marked = root.join(CONTENT_MARKER).exists() || root.join(LEGACY_CONTENT_MARKER).exists();
     if marked && resolve_existing(root, &["Omsi.exe"]).is_none() {
-        return vec![format!(
-            "{} (this is the openOMSI content folder, not the original game)",
-            root.display()
-        )];
+        return vec![format!("{} (this is the openOMSI content folder, not the original game)", root.display())];
     }
     ORIGINAL_ESSENTIALS
         .iter()
@@ -1089,25 +961,7 @@ pub fn missing_original_essentials(root: &Path) -> Vec<String> {
 /// folder is laid out with these names, so the mod installer and mounted archives can merge
 /// them into the same virtual installation.
 pub const CONTENT_FOLDERS: &[&str] = &[
-    "Vehicles",
-    "HOFs",
-    "maps",
-    "Sceneryobjects",
-    "Splines",
-    "Texture",
-    "Fonts",
-    "Plugins",
-    "TicketPacks",
-    "Drivers",
-    "Weather",
-    "Announcements",
-    "Humans",
-    "Money",
-    "Scripts",
-    "Trains",
-    "Situations",
-    "Inputs",
-    "Sounds",
+    "Vehicles", "HOFs", "maps", "Sceneryobjects", "Splines", "Texture", "Fonts", "Plugins", "TicketPacks", "Drivers", "Weather", "Announcements", "Humans", "Money", "Scripts", "Trains", "Situations", "Inputs", "Sounds",
 ];
 
 /// Marker file of an openOMSI content folder (so it is never mistaken for the OMSI 2
@@ -1122,16 +976,10 @@ pub const LEGACY_CONTENT_MARKER: &str = ".omsi-rewrite-content";
 /// [`drop_unusable_home`].)
 pub fn migrate_legacy_data_dir() {
     drop_unusable_home();
-    let Some(home) = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(std::path::PathBuf::from)
-    else {
+    let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(std::path::PathBuf::from) else {
         return;
     };
-    for (old, new) in [
-        (".omsi-rewrite", ".openomsi"),
-        (".omsi-rewrite-root", ".openomsi-root"),
-    ] {
+    for (old, new) in [(".omsi-rewrite", ".openomsi"), (".omsi-rewrite-root", ".openomsi-root")] {
         let (old, new) = (home.join(old), home.join(new));
         if old.exists() && !new.exists() {
             let _ = std::fs::rename(&old, &new);
@@ -1148,14 +996,11 @@ pub fn drop_unusable_home() {
     if !cfg!(windows) {
         return;
     }
-    let Some(h) = std::env::var_os("HOME") else {
-        return;
-    };
+    let Some(h) = std::env::var_os("HOME") else { return };
     let p = std::path::PathBuf::from(&h);
-    let usable =
-        p.is_absolute() && p.is_dir() && std::fs::create_dir_all(p.join(".openomsi")).is_ok();
+    let usable = p.is_absolute() && p.is_dir() && std::fs::create_dir_all(p.join(".openomsi")).is_ok();
     if !usable && std::env::var_os("USERPROFILE").is_some() {
-        unsafe { std::env::remove_var("HOME") };
+        std::env::remove_var("HOME");
     }
 }
 
@@ -1163,8 +1008,7 @@ pub fn drop_unusable_home() {
 /// OMSI 2 folder itself (openOMSI unpacked into it), which openOMSI never writes to: then the
 /// `openOMSI` folder inside it.
 pub fn content_folder_of(dir: &Path) -> PathBuf {
-    if resolve_existing(dir, &["Omsi.exe"]).is_some() && resolve_existing(dir, &["maps"]).is_some()
-    {
+    if resolve_existing(dir, &["Omsi.exe"]).is_some() && resolve_existing(dir, &["maps"]).is_some() {
         dir.join("openOMSI")
     } else {
         dir.to_path_buf()
@@ -1177,36 +1021,25 @@ pub fn content_folder_of(dir: &Path) -> PathBuf {
 /// content folder then lives in the user's data folder instead - unless content was already
 /// installed there by an older version, which then stays where the player put it.
 pub fn is_programs_folder(dir: &Path) -> bool {
-    dir.file_name()
-        .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("Applications"))
-        && !holds_content(dir)
+    dir.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("Applications")) && !holds_content(dir)
 }
 
 /// Whether `dir` holds installed OMSI content: a vehicle or scenery folder with something in
 /// it, a map (a folder with its global.cfg - the game itself leaves only a `laststn.osn`
 /// there), or a mod beside the `Mods` folder's own README.
 fn holds_content(dir: &Path) -> bool {
-    let map = resolve_existing(dir, &["maps"])
-        .and_then(|d| std::fs::read_dir(d).ok())
-        .is_some_and(|mut it| {
-            it.any(|e| e.is_ok_and(|e| resolve_existing(&e.path(), &["global.cfg"]).is_some()))
-        });
+    let map = resolve_existing(dir, &["maps"]).and_then(|d| std::fs::read_dir(d).ok()).is_some_and(|mut it| {
+        it.any(|e| e.is_ok_and(|e| resolve_existing(&e.path(), &["global.cfg"]).is_some()))
+    });
     let filled = |name: &str, skip: &[&str]| {
-        resolve_existing(dir, &[name])
-            .and_then(|d| std::fs::read_dir(d).ok())
-            .is_some_and(|mut it| {
-                it.any(|e| {
-                    e.is_ok_and(|e| {
-                        let n = e.file_name().to_string_lossy().to_string();
-                        !n.starts_with('.') && !skip.iter().any(|s| n.eq_ignore_ascii_case(s))
-                    })
-                })
-            })
+        resolve_existing(dir, &[name]).and_then(|d| std::fs::read_dir(d).ok()).is_some_and(|mut it| {
+            it.any(|e| e.is_ok_and(|e| {
+                let n = e.file_name().to_string_lossy().to_string();
+                !n.starts_with('.') && !skip.iter().any(|s| n.eq_ignore_ascii_case(s))
+            }))
+        })
     };
-    map || ["Vehicles", "Sceneryobjects", "Splines"]
-        .iter()
-        .any(|n| filled(n, &[]))
-        || filled("Mods", &["README.txt"])
+    map || ["Vehicles", "Sceneryobjects", "Splines"].iter().any(|n| filled(n, &[])) || filled("Mods", &["README.txt"])
 }
 
 /// Check if a directory is writable by attempting to create and remove a probe file.
@@ -1225,10 +1058,7 @@ pub fn content_dir() -> Option<PathBuf> {
         return Some(PathBuf::from(d));
     }
     let cand = content_folder_of_program(&std::env::current_exe().ok()?)?;
-    if !is_programs_folder(&cand)
-        && (cand.exists() || std::fs::create_dir_all(&cand).is_ok())
-        && is_writable(&cand)
-    {
+    if !is_programs_folder(&cand) && (cand.exists() || std::fs::create_dir_all(&cand).is_ok()) && is_writable(&cand) {
         Some(cand)
     } else {
         let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
@@ -1241,11 +1071,7 @@ pub fn content_dir() -> Option<PathBuf> {
 fn content_folder_of_program(exe: &Path) -> Option<PathBuf> {
     let dir = exe.parent()?;
     // inside an .app bundle the binary sits in Contents/MacOS: use the folder beside the bundle
-    let dir = if dir.ends_with("Contents/MacOS") {
-        dir.parent()?.parent()?.parent()?
-    } else {
-        dir
-    };
+    let dir = if dir.ends_with("Contents/MacOS") { dir.parent()?.parent()?.parent()? } else { dir };
     Some(content_folder_of(dir))
 }
 
@@ -1256,43 +1082,22 @@ pub fn own_input(name: &str) -> Option<PathBuf> {
         return content_dir().map(|c| c.join("Inputs").join(name));
     }
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
-    Some(
-        PathBuf::from(home)
-            .join(".openomsi")
-            .join("Inputs")
-            .join(name),
-    )
+    Some(PathBuf::from(home).join(".openomsi").join("Inputs").join(name))
 }
 
 pub fn input_in_use(name: &str) -> Option<PathBuf> {
-    newest([
-        own_input(name),
-        content_dir().map(|c| c.join("Inputs").join(name)),
-    ])
+    newest([own_input(name), content_dir().map(|c| c.join("Inputs").join(name))])
 }
 
 pub fn adopt_own_inputs(previous_program: Option<&Path>) {
     if crate::flags::OMSI_CONTENT.os().is_some() {
         return;
     }
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(|h| PathBuf::from(h).join(".openomsi").join("content"));
-    let here = std::env::current_exe()
-        .ok()
-        .and_then(|e| content_folder_of_program(&e));
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(|h| PathBuf::from(h).join(".openomsi").join("content"));
+    let here = std::env::current_exe().ok().and_then(|e| content_folder_of_program(&e));
     for name in OWN_INPUTS {
-        let Some(own) = own_input(name).filter(|p| !p.exists()) else {
-            continue;
-        };
-        let mut dirs: Vec<PathBuf> = [
-            content_dir(),
-            previous_program.and_then(content_folder_of_program),
-            home.clone(),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
+        let Some(own) = own_input(name).filter(|p| !p.exists()) else { continue };
+        let mut dirs: Vec<PathBuf> = [content_dir(), previous_program.and_then(content_folder_of_program), home.clone()].into_iter().flatten().collect();
         dirs.extend(here.as_deref().map(sibling_installs).unwrap_or_default());
         if let Some(found) = newest(dirs.iter().map(|d| Some(d.join("Inputs").join(name)))) {
             adopt_input(&own, &found);
@@ -1301,20 +1106,12 @@ pub fn adopt_own_inputs(previous_program: Option<&Path>) {
 }
 
 fn sibling_installs(here: &Path) -> Vec<PathBuf> {
-    let Some(parent) = here.parent() else {
-        return Vec::new();
-    };
-    let Ok(entries) = std::fs::read_dir(parent) else {
-        return Vec::new();
-    };
+    let Some(parent) = here.parent() else { return Vec::new() };
+    let Ok(entries) = std::fs::read_dir(parent) else { return Vec::new() };
     entries
         .flatten()
         .map(|e| e.path())
-        .filter(|d| {
-            ["openomsi", "openomsi.exe", "openOMSI.app"]
-                .iter()
-                .any(|p| d.join(p).exists())
-        })
+        .filter(|d| ["openomsi", "openomsi.exe", "openOMSI.app"].iter().any(|p| d.join(p).exists()))
         .map(|d| content_folder_of(&d))
         .collect()
 }
@@ -1322,13 +1119,7 @@ fn sibling_installs(here: &Path) -> Vec<PathBuf> {
 fn newest(paths: impl IntoIterator<Item = Option<PathBuf>>) -> Option<PathBuf> {
     let mut best: Option<(PathBuf, std::time::SystemTime)> = None;
     for p in paths.into_iter().flatten() {
-        let Some(t) = std::fs::metadata(&p)
-            .ok()
-            .filter(|m| m.is_file())
-            .and_then(|m| m.modified().ok())
-        else {
-            continue;
-        };
+        let Some(t) = std::fs::metadata(&p).ok().filter(|m| m.is_file()).and_then(|m| m.modified().ok()) else { continue };
         if best.as_ref().is_none_or(|(_, b)| t > *b) {
             best = Some((p, t));
         }
@@ -1337,28 +1128,14 @@ fn newest(paths: impl IntoIterator<Item = Option<PathBuf>>) -> Option<PathBuf> {
 }
 
 fn adopt_input(own: &Path, from: &Path) {
-    let (Some(dir), Some(name)) = (own.parent(), own.file_name()) else {
-        return;
-    };
+    let (Some(dir), Some(name)) = (own.parent(), own.file_name()) else { return };
     if own.exists() || own == from {
         return;
     }
-    let tmp = dir.join(format!(
-        "{}.{}.tmp",
-        name.to_string_lossy(),
-        std::process::id()
-    ));
-    let _ = std::fs::create_dir_all(dir)
-        .and_then(|_| std::fs::copy(from, &tmp))
-        .and_then(|_| {
-            std::fs::hard_link(&tmp, own).or_else(|e| {
-                if e.kind() == std::io::ErrorKind::AlreadyExists {
-                    Ok(())
-                } else {
-                    std::fs::rename(&tmp, own)
-                }
-            })
-        });
+    let tmp = dir.join(format!("{}.{}.tmp", name.to_string_lossy(), std::process::id()));
+    let _ = std::fs::create_dir_all(dir).and_then(|_| std::fs::copy(from, &tmp)).and_then(|_| {
+        std::fs::hard_link(&tmp, own).or_else(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { Ok(()) } else { std::fs::rename(&tmp, own) })
+    });
     let _ = std::fs::remove_file(&tmp);
 }
 
@@ -1378,23 +1155,272 @@ pub fn ensure_content_layout(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir.join("Mods"))?;
     let marker = dir.join(CONTENT_MARKER);
     if !marker.exists() {
-        std::fs::write(
-            &marker,
-            "This folder holds openOMSI's own content and installed mods, laid out like the original game.\nDrop a mod folder or zip into Mods/ and the launcher sorts it into place.\n",
-        )?;
+        std::fs::write(&marker, "This folder holds openOMSI's own content and installed mods, laid out like the original game.\nDrop a mod folder or zip into Mods/ and the launcher sorts it into place.\n")?;
     }
     let readme = dir.join("Mods").join("README.txt");
     if !readme.exists() {
-        std::fs::write(
-            &readme,
-            "Put a mod here (a folder or a .zip) and start the launcher: it works out what the mod is\n(a bus, a map, scenery objects, splines, textures, fonts ...) and sorts it into the folders\nnext to this one. The original OMSI 2 folder is never written to.\n",
-        )?;
+        std::fs::write(&readme, "Put a mod here (a folder or a .zip) and start the launcher: it works out what the mod is\n(a bus, a map, scenery objects, splines, textures, fonts ...) and sorts it into the folders\nnext to this one. The original OMSI 2 folder is never written to.\n")?;
     }
     Ok(())
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mods_lowercase_texture_folder_does_not_hide_the_originals() {
+        // A mod ships `Vehicles/Pack/texture/..` (a livery) next to the original pack's
+        // `Vehicles/Pack/Texture/..`: a file asked for from the mod's folder is found in the
+        // original's, whatever the case of the folder, as on a case-insensitive file system
+        let t = std::env::temp_dir().join(format!("omsi-cfg-mirror-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let (mods, omsi) = (t.join("mods"), t.join("omsi"));
+        std::fs::create_dir_all(mods.join("Vehicles/Pack/texture")).unwrap();
+        std::fs::create_dir_all(omsi.join("Vehicles/Pack/Texture")).unwrap();
+        std::fs::write(omsi.join("Vehicles/Pack/Texture/black.dds"), b"x").unwrap();
+        let roots = vec![mods.clone(), omsi.clone()];
+        let mirrored = mirrored_base(&mods.join("Vehicles/Pack/texture"), &omsi, &roots).unwrap();
+        assert_eq!(mirrored, omsi.join("Vehicles/Pack/Texture"));
+        assert!(resolve_existing(&mirrored, &["black.dds"]).is_some());
+        // a folder the other root does not have keeps the plain spelling
+        let none = mirrored_base(&mods.join("Vehicles/Other/texture"), &omsi, &roots).unwrap();
+        assert_eq!(none, omsi.join("Vehicles/Other/texture"));
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    #[test]
+    fn a_folder_spelled_twice_hides_neither_ones_content() {
+        // An add-on unpacked beside the original folders leaves `Maps` with the new map next
+        // to the `maps` holding all the others. Both spellings lower-case to one key, and the
+        // listing used to keep whichever the file system happened to read last - the stock
+        // maps then went missing (`missing: maps/Grundorf/global.cfg`).
+        let t = std::env::temp_dir().join(format!("omsi-cfg-case-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        std::fs::create_dir_all(t.join("maps/Grundorf")).unwrap();
+        if t.join("Maps").exists() {
+            // a case-insensitive file system cannot hold both spellings, so there is nothing
+            // to tell apart here
+            std::fs::remove_dir_all(&t).unwrap();
+            return;
+        }
+        std::fs::create_dir_all(t.join("Maps/Keedlestone 1.8")).unwrap();
+        std::fs::write(t.join("maps/Grundorf/global.cfg"), b"x").unwrap();
+        std::fs::write(t.join("Maps/Keedlestone 1.8/global.cfg"), b"x").unwrap();
+        content_changed();
+
+        // each map is found under the spelling the file asks for, whichever folder holds it
+        assert_eq!(
+            resolve_existing(&t, &["maps", "Grundorf", "global.cfg"]),
+            Some(t.join("maps/Grundorf/global.cfg")),
+        );
+        assert_eq!(
+            resolve_existing(&t, &["maps", "Keedlestone 1.8", "global.cfg"]),
+            Some(t.join("Maps/Keedlestone 1.8/global.cfg")),
+        );
+        // and the capitalised spelling reaches the lower-case folder just as well
+        assert_eq!(
+            resolve_existing(&t, &["Maps", "Grundorf", "global.cfg"]),
+            Some(t.join("maps/Grundorf/global.cfg")),
+        );
+        // a name neither folder has is still absent
+        assert_eq!(resolve_existing(&t, &["maps", "Nowhere", "global.cfg"]), None);
+
+        std::fs::remove_dir_all(&t).unwrap();
+        content_changed();
+    }
+
+    #[test]
+    fn writable_check() {
+        let tmp = std::env::temp_dir();
+        assert!(is_writable(&tmp));
+        let nonexistent = tmp.join("nonexistent_subfolder_xyz_123");
+        assert!(!is_writable(&nonexistent));
+    }
+
+    #[test]
+    fn applications_folder_is_no_content_folder() {
+        assert!(is_programs_folder(Path::new("/Users/x/Applications")));
+        assert!(!is_programs_folder(Path::new("/Users/x/Games/openOMSI")));
+        // content an older version installed there stays in use
+        let dir = std::env::temp_dir().join(format!("omsi-apps-{}", std::process::id())).join("Applications");
+        std::fs::create_dir_all(dir.join("Mods")).unwrap();
+        std::fs::create_dir_all(dir.join("Vehicles")).unwrap();
+        std::fs::create_dir_all(dir.join("maps").join("Grundorf")).unwrap();
+        std::fs::write(dir.join("Mods").join("README.txt"), b"x").unwrap();
+        std::fs::write(dir.join("maps").join("Grundorf").join("laststn.osn"), b"x").unwrap();
+        assert!(is_programs_folder(&dir));
+        std::fs::create_dir_all(dir.join("Vehicles").join("MAN_SD200")).unwrap();
+        assert!(!is_programs_folder(&dir));
+        std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn own_inputs_outlive_the_program_folder() {
+        let t = std::env::temp_dir().join(format!("omsi-own-inputs-{}", std::process::id()));
+        let own = t.join("home").join("Inputs").join("keyboard.cfg");
+        let (first, second) = (t.join("openOMSI-0.2.38").join("keyboard.cfg"), t.join("openOMSI-0.2.39").join("keyboard.cfg"));
+        std::fs::create_dir_all(first.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(second.parent().unwrap()).unwrap();
+        let at = |p: &Path, secs: u64| std::fs::File::options().write(true).open(p).unwrap().set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs)).unwrap();
+        assert_eq!(newest([Some(own.clone()), Some(first.clone())]), None);
+        std::fs::write(&first, b"[game]\nsim_pause\n25\n0\n").unwrap();
+        std::fs::write(&second, b"[game]\n").unwrap();
+        at(&first, 2_000_000_000);
+        at(&second, 1_000_000_000);
+        let found = newest([None, Some(second.clone()), Some(first.clone())]).unwrap();
+        assert_eq!(found, first);
+        adopt_input(&own, &found);
+        assert_eq!(std::fs::read(&own).unwrap(), b"[game]\nsim_pause\n25\n0\n");
+        std::fs::write(&own, b"[game]\nsim_pause\n26\n0\n").unwrap();
+        adopt_input(&own, &second);
+        assert_eq!(std::fs::read(&own).unwrap(), b"[game]\nsim_pause\n26\n0\n");
+        at(&own, 2_000_000_000);
+        assert_eq!(newest([Some(own.clone()), Some(first.clone())]), Some(own.clone()));
+        at(&first, 2_000_000_001);
+        assert_eq!(newest([Some(own.clone()), Some(first.clone())]), Some(first.clone()));
+        assert_eq!(std::fs::read_dir(own.parent().unwrap()).unwrap().count(), 1);
+        std::fs::remove_dir_all(&t).unwrap();
+        std::fs::create_dir_all(t.join("openOMSI-0.2.38")).unwrap();
+        std::fs::write(t.join("openOMSI-0.2.38").join("openomsi.exe"), b"x").unwrap();
+        std::fs::create_dir_all(t.join("photos")).unwrap();
+        assert_eq!(sibling_installs(&t.join("openOMSI-0.2.40")), vec![t.join("openOMSI-0.2.38")]);
+        std::fs::remove_dir_all(&t).unwrap();
+        assert_eq!(content_folder_of_program(Path::new("/x/Games/openOMSI.app/Contents/MacOS/openomsi")), Some(PathBuf::from("/x/Games")));
+        assert_eq!(content_folder_of_program(Path::new("/x/openOMSI-0.2.38/openomsi.exe")), Some(PathBuf::from("/x/openOMSI-0.2.38")));
+    }
+
+    #[test]
+    fn keywords() {
+        assert_eq!(keyword_of("[mesh]"), Some("mesh"));
+        assert_eq!(keyword_of("\t[mesh]"), None);
+        assert_eq!(keyword_of("        [NightMapMode]"), None);
+        assert_eq!(keyword_of("[mesh] "), None);
+        assert_eq!(keyword_of("[busstop] macht aus dem Objekt"), None);
+        assert_eq!(keyword_of("[coupling_front] / [coupling_back]"), None);
+        // the original's spelling counts for its own keywords …
+        assert_eq!(keyword_of("[matl_noZwrite]"), Some("matl_noZwrite"));
+        assert_eq!(keyword_of("[matl_nozWrite]"), None);
+        assert_eq!(keyword_of("[NoDistanceCheck]"), None);
+        assert_eq!(keyword_of("[Mesh]"), None);
+        assert_eq!(keyword_of("[LOD]"), Some("LOD"));
+        assert_eq!(keyword_of("[lod]"), None);
+        // … not for the rest
+        assert_eq!(keyword_of("[Infosystem_Busstop]"), Some("Infosystem_Busstop"));
+        // .hof: spreadsheet exports
+        assert_eq!(keyword_with("[global_strings]\t\t\t", KeywordRule::TrimEnd), Some("global_strings"));
+        assert_eq!(keyword_with("[end]\"\t", KeywordRule::TrimEnd), Some("end"));
+        assert_eq!(keyword_with("\t[end]", KeywordRule::TrimEnd), None);
+        assert_eq!(keyword_of("[global_strings]\t"), None);
+        // ailists.cfg
+        assert_eq!(keyword_with("[AIGroup_2]", KeywordRule::AnyCase), Some("AIGroup_2"));
+        assert_eq!(keyword_with(" [aigroup_2]", KeywordRule::AnyCase), None);
+        for k in keywords::MIXED_CASE.iter().chain(keywords::LOWER_CASE) {
+            assert_eq!(omsi_spelling(&k.to_ascii_uppercase()), Some(*k));
+        }
+    }
+
+    /// The stock files' indented keywords are the original's help texts and switched-off
+    /// blocks: the SD202 cabin's `[exit]` help line adds no exit.
+    #[test]
+    fn indented_help_text() {
+        let text = "\t[entry]\t\tdefiniert Eingang\r\n\t[exit]\r\n\tnum\t\tanalog f\u{fc}r Ausgang\r\n\r\n###\r\n[exit]\r\n20\r\n";
+        let f = CfgFile::from_str("passengercabin.cfg", text);
+        let mut r = f.reader();
+        assert_eq!(r.next_keyword().as_deref(), Some("exit"));
+        assert_eq!(r.i32(), 20);
+        assert_eq!(r.next_keyword(), None);
+    }
+
+    #[test]
+    fn disabled_blocks() {
+        let text = "[mesh]\na.o3d\n-<DISABLED>-\n[mesh]\nb.o3d\n-<ENABLED>-\n[mesh]\n-<DISABLED>-\n[mesh]\nd.o3d\n";
+        let f = CfgFile::from_str("model.cfg", text);
+        let mut r = f.reader().disabled_blocks();
+        let mut meshes = Vec::new();
+        while let Some(k) = r.next_keyword() {
+            assert_eq!(k, "mesh");
+            meshes.push(r.str().to_string());
+        }
+        // a marker read as a parameter is a parameter; an unclosed block runs to the end
+        assert_eq!(meshes, vec!["a.o3d", "-<DISABLED>-", "d.o3d"]);
+        // loaders without the feature see the blocks
+        let mut r = f.reader();
+        let mut n = 0;
+        while r.next_keyword().is_some() {
+            n += 1;
+        }
+        assert_eq!(n, 4);
+        let f = CfgFile::from_str("model.cfg", "-<DISABLED>-\n[mesh]\nx\n -<ENABLED>-\n[mesh]\ny\n");
+        assert_eq!(f.reader().disabled_blocks().next_keyword(), None);
+    }
+
+    #[test]
+    fn bare_tokens() {
+        let text = "[new_attachment]\n\ntext\n[complexity]\n2\n\nattach_trans\n1\n2\n3\n\tattach_rot_x\nAttach_rot_y\n";
+        let f = CfgFile::from_str("x.sco", text);
+        let mut r = f.reader();
+        const T: &[&str] = &["attach_trans", "attach_rot_x", "attach_rot_y"];
+        assert_eq!(r.next_entry(T), Some(Entry::Keyword("new_attachment".into())));
+        assert_eq!(r.next_entry(T), Some(Entry::Keyword("complexity".into())));
+        assert_eq!(r.i32(), 2);
+        assert_eq!(r.next_entry(T), Some(Entry::Token("attach_trans")));
+        assert_eq!(r.f32s::<3>(), [1.0, 2.0, 3.0]);
+        assert_eq!(r.next_entry(T), None);
+    }
+
+    #[test]
+    fn until_follows_the_rule() {
+        let f = CfgFile::from_str("x.owt", "[description]\na\n[END]\n[end] \nb\n[end]\nc\n");
+        let mut r = f.reader();
+        r.next_keyword();
+        assert_eq!(r.until("[end]"), vec!["a", "[END]", "[end] ", "b"]);
+        let f = CfgFile::from_str("x.hof", "[addbusstop_list]\na\t\n[end]\t\t\nc\n");
+        let mut r = f.reader().with_rule(KeywordRule::TrimEnd);
+        r.next_keyword();
+        assert_eq!(r.until("[end]"), vec!["a\t"]);
+        assert_eq!(r.str(), "c");
+    }
+
+    #[test]
+    fn windows_paths() {
+        assert_eq!(windows_components("texture\\anz-oben.jpg."), vec!["texture", "anz-oben.jpg"]);
+        assert_eq!(windows_components(" ..\\..\\Model.\\a.o3d . "), vec!["..", "..", "Model", "a.o3d"]);
+        assert_eq!(windows_components("\\Splines//x\\.\\y.sli"), vec!["Splines", "x", "y.sli"]);
+        assert_eq!(windows_components("Folder..\\x"), vec!["Folder.", "x"]);
+        assert_eq!(windows_components("Folder.\\"), vec!["Folder"]);
+        assert_eq!(windows_components("str_gehweg02.bmp "), vec!["str_gehweg02.bmp"]);
+        assert_eq!(windows_components(""), Vec::<&str>::new());
+        assert_eq!(windows_components("a\\.. \\...\\. .\\b.bmp"), vec!["a", "b.bmp"]);
+        let dir = std::env::temp_dir().join(format!("omsi-cfg-paths-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Texture").join("Bahn\u{fc}bergang")).unwrap();
+        std::fs::write(dir.join("Texture").join("Bahn\u{fc}bergang").join("anz-oben.jpg"), b"x").unwrap();
+        let p = resolve_path(&dir.join("model"), "..\\TEXTURE.\\BAHN\u{dc}BERGANG/Anz-Oben.JPG. ");
+        assert!(vfs::is_file(&p), "{}", p.display());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn reader() {
+        let f = CfgFile::from_str("x.cfg", "hello\r\n[mesh]\r\na.o3d\r\n\r\n[LOD]\r\n0.5\r\n");
+        let mut r = f.reader();
+        assert_eq!(r.next_keyword().as_deref(), Some("mesh"));
+        assert_eq!(r.str(), "a.o3d");
+        assert_eq!(r.next_keyword().as_deref(), Some("lod"));
+        assert_eq!(r.f32(), 0.5);
+        assert_eq!(r.next_keyword(), None);
+    }
+
+    #[test]
+    fn utf16() {
+        let mut b = vec![0xFF, 0xFE];
+        for c in "[name]\r\nGrundorf".encode_utf16() {
+            b.extend_from_slice(&c.to_le_bytes());
+        }
+        let f = CfgFile::from_bytes("g.cfg", &b);
+        assert_eq!(f.lines, vec!["[name]", "Grundorf"]);
+    }
+}
 
 /// The `OMSI_*` switches of the environment, read once: the frame asked for dozens of them
 /// every time round (`getenv` takes a lock and walks the environment - 2 % of a frame's CPU
@@ -1417,11 +1443,7 @@ pub mod env {
             self.0
         }
         fn write(&mut self, bytes: &[u8]) {
-            let mut h = if self.0 == 0 {
-                0xcbf2_9ce4_8422_2325
-            } else {
-                self.0
-            };
+            let mut h = if self.0 == 0 { 0xcbf2_9ce4_8422_2325 } else { self.0 };
             for b in bytes {
                 h = (h ^ *b as u64).wrapping_mul(0x0100_0000_01b3);
             }
@@ -1429,8 +1451,7 @@ pub mod env {
         }
     }
 
-    type Local =
-        std::cell::RefCell<HashMap<String, Option<OsString>, std::hash::BuildHasherDefault<Fnv>>>;
+    type Local = std::cell::RefCell<HashMap<String, Option<OsString>, std::hash::BuildHasherDefault<Fnv>>>;
 
     thread_local! {
         static LOCAL: Local = Default::default();

@@ -21,10 +21,10 @@
 
 use crate::launcher::state::{JoinProto, ServerEntry, State};
 use omsi_launcher_lib as core;
-use serde_json::{Value, json};
-use std::ffi::{CStr, CString, c_char};
-use std::sync::Mutex;
+use serde_json::{json, Value};
+use std::ffi::{c_char, CStr, CString};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::Instant;
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -71,34 +71,24 @@ pub(crate) fn game_status(text: &str) {
 /// # Safety
 /// `cmd` and `arg` are nul-terminated strings (or null); the reply is freed with
 /// `openomsi_bridge_free`.
-#[unsafe(no_mangle)]
+#[no_mangle]
 pub unsafe extern "C" fn openomsi_bridge(cmd: *const c_char, arg: *const c_char) -> *mut c_char {
-    let read = |p: *const c_char| {
-        if p.is_null() {
-            String::new()
-        } else {
-            unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
-        }
-    };
+    let read = |p: *const c_char| if p.is_null() { String::new() } else { CStr::from_ptr(p).to_string_lossy().into_owned() };
     let (cmd, arg) = (read(cmd), read(arg));
     let reply = match std::panic::catch_unwind(|| call(&cmd, &arg)) {
         Ok(Ok(v)) => json!({ "ok": true, "value": v }),
-        Ok(Err(e)) => json!({ "ok": false, "error": omsi_ui::tr(&format!("{e:#}")) }),
-        Err(_) => {
-            json!({ "ok": false, "error": omsi_ui::tr("the launcher's `{cmd}` stopped on an error (see the log)").replace("{cmd}", &cmd) })
-        }
+        Ok(Err(e)) => json!({ "ok": false, "error": format!("{e:#}") }),
+        Err(_) => json!({ "ok": false, "error": format!("the launcher's `{cmd}` stopped on an error (see the log)") }),
     };
-    CString::new(reply.to_string())
-        .unwrap_or_default()
-        .into_raw()
+    CString::new(reply.to_string()).unwrap_or_default().into_raw()
 }
 
 /// # Safety
 /// `p` is a reply of `openomsi_bridge` (or null), freed once.
-#[unsafe(no_mangle)]
+#[no_mangle]
 pub unsafe extern "C" fn openomsi_bridge_free(p: *mut c_char) {
     if !p.is_null() {
-        drop(unsafe { CString::from_raw(p) });
+        drop(CString::from_raw(p));
     }
 }
 
@@ -122,102 +112,45 @@ fn call(cmd: &str, arg: &str) -> anyhow::Result<Value> {
         }
         "cli" => {
             let c = a.get("cmd").and_then(|v| v.as_str()).unwrap_or("");
-            let arg = a
-                .get("arg")
-                .map(|v| v.to_string())
-                .unwrap_or_else(|| "{}".into());
+            let arg = a.get("arg").map(|v| v.to_string()).unwrap_or_else(|| "{}".into());
             core::cli(c, &arg)
         }
-        "tutorials" => Ok(json!(
-            core::tutorials()
-                .into_iter()
-                .map(|(n, title, text)| json!({ "n": n, "title": title, "text": text }))
-                .collect::<Vec<_>>()
-        )),
-        "graphics_presets" => Ok(json!(
-            core::graphics_presets()
-                .iter()
-                .map(|(name, v)| json!({ "name": name, "values": v }))
-                .collect::<Vec<_>>()
-        )),
+        "tutorials" => Ok(json!(core::tutorials().into_iter().map(|(n, title, text)| json!({ "n": n, "title": title, "text": text })).collect::<Vec<_>>())),
+        "graphics_presets" => {
+            let mode = a.get("mode").and_then(|v| v.as_str()).unwrap_or("vanilla_plus");
+            Ok(json!(core::graphics_presets_for(mode).iter().map(|(name, v)| json!({ "name": name, "values": v })).collect::<Vec<_>>()))
+        }
         "graphics_profiles" => Ok(json!(core::graphics_profiles())),
-        "languages" => Ok(json!(
-            core::LANGUAGES
-                .iter()
-                .map(|l| json!({ "code": l.0, "name": l.1, "iso": l.2 }))
-                .collect::<Vec<_>>()
-        )),
+        "languages" => Ok(json!(core::LANGUAGES.iter().map(|l| json!({ "code": l.0, "name": l.1, "iso": l.2 })).collect::<Vec<_>>())),
         "map_overview" => {
             let look = with_state(|s| {
                 let file = s.choice.map.clone();
-                let global = omsi_cfg::find_in_roots(&file)
-                    .map(|(_, p)| p)
-                    .unwrap_or_else(|| {
-                        omsi_cfg::resolve_path(std::path::Path::new(&s.config.root), &file)
-                    });
-                let trip = s
-                    .tour()
-                    .and_then(|t| t.trips.get(s.first_trip().unwrap_or(0)))
-                    .map(|t| t.name.clone())
-                    .unwrap_or_default();
-                Ok(crate::launcher::mapview::Look {
-                    map: file,
-                    global,
-                    date: s.choice.date.clone(),
-                    trip,
-                    entry: s.choice.entry,
-                })
+                let global = omsi_cfg::find_in_roots(&file).map(|(_, p)| p).unwrap_or_else(|| omsi_cfg::resolve_path(std::path::Path::new(&s.config.root), &file));
+                let trip = s.tour().and_then(|t| t.trips.get(s.first_trip().unwrap_or(0))).map(|t| t.name.clone()).unwrap_or_default();
+                Ok(crate::launcher::mapview::Look { map: file, global, date: s.choice.date.clone(), trip, entry: s.choice.entry })
             })?;
             // (the tiles are read here, a second or so on a big map: the state is not held
             // meanwhile - the Swift side asks from a queue of its own)
             Ok(crate::launcher::mapview::overview(look))
         }
         "find_root" => {
-            let given = a
-                .get("path")
-                .and_then(|v| v.as_str())
-                .map(|p| std::path::PathBuf::from(p.trim()));
+            let given = a.get("path").and_then(|v| v.as_str()).map(|p| std::path::PathBuf::from(p.trim()));
             match omsi_cfg::copied_install::look(given, core::content_dir) {
                 omsi_cfg::copied_install::Look::Root(p) => {
                     with_state(|s| use_root(s, p.to_string_lossy().to_string()))?;
                     Ok(json!({ "found": true }))
                 }
                 omsi_cfg::copied_install::Look::Waiting => Ok(json!({ "found": false })),
-                omsi_cfg::copied_install::Look::Missing(m) => {
-                    Ok(json!({ "found": false, "missing": m }))
-                }
+                omsi_cfg::copied_install::Look::Missing(m) => Ok(json!({ "found": false, "missing": m })),
             }
-        }
-        "api" => {
-            let c = a.get("cmd").and_then(|v| v.as_str()).unwrap_or("");
-            omsi_launcher_api::call(c, a.get("args").unwrap_or(&json!({})), &Apple)
-                .map_err(anyhow::Error::msg)
         }
         _ => with_state(|s| state_call(s, cmd, &a)),
     }
 }
 
-struct Apple;
-
-impl omsi_launcher_api::Platform for Apple {
-    fn renderer(
-        &self,
-        _req: Value,
-        _wait: std::time::Duration,
-    ) -> Result<(Value, Vec<u8>), String> {
-        Err("the Apple launcher draws its pictures through openomsi_preview_frame".into())
-    }
-    #[cfg(target_os = "ios")]
-    fn previous_run_crash(&self) -> Option<(String, String)> {
-        crate::ios::previous_run_crash()
-    }
-}
-
 fn with_state<R>(f: impl FnOnce(&mut State) -> anyhow::Result<R>) -> anyhow::Result<R> {
     let mut g = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    let s = g
-        .as_mut()
-        .ok_or_else(|| anyhow::anyhow!("the launcher is not open (`init` first)"))?;
+    let s = g.as_mut().ok_or_else(|| anyhow::anyhow!("the launcher is not open (`init` first)"))?;
     f(s)
 }
 
@@ -229,12 +162,8 @@ fn state_call(s: &mut State, cmd: &str, a: &Value) -> anyhow::Result<Value> {
             Ok(snapshot(s))
         }
         "snapshot" => Ok(snapshot(s)),
-        "lists" => Ok(
-            json!({ "maps": s.maps, "vehicles": s.vehicles, "weathers": s.weathers, "rev": LISTS_REV.load(Ordering::Relaxed) }),
-        ),
-        "lines" => Ok(
-            json!({ "lines": s.lines, "for": [s.lines_for.0, s.lines_for.1], "rev": LINES_REV.load(Ordering::Relaxed) }),
-        ),
+        "lists" => Ok(json!({ "maps": s.maps, "vehicles": s.vehicles, "weathers": s.weathers, "rev": LISTS_REV.load(Ordering::Relaxed) })),
+        "lines" => Ok(json!({ "lines": s.lines, "for": [s.lines_for.0, s.lines_for.1], "rev": LINES_REV.load(Ordering::Relaxed) })),
         "act" => act(s, a),
         _ => anyhow::bail!("unknown command {cmd}"),
     }
@@ -242,22 +171,10 @@ fn state_call(s: &mut State, cmd: &str, a: &Value) -> anyhow::Result<Value> {
 
 /// The state's background work, and a game the launcher asked for.
 fn tick(s: &mut State, dt: f32) {
-    let before = (
-        s.maps.len(),
-        s.vehicles.len(),
-        s.weathers.len(),
-        s.loading_content,
-    );
+    let before = (s.maps.len(), s.vehicles.len(), s.weathers.len(), s.loading_content);
     let lines_before = (s.lines_for.clone(), s.lines.len(), s.loading_lines);
     s.update(dt);
-    if before
-        != (
-            s.maps.len(),
-            s.vehicles.len(),
-            s.weathers.len(),
-            s.loading_content,
-        )
-    {
+    if before != (s.maps.len(), s.vehicles.len(), s.weathers.len(), s.loading_content) {
         LISTS_REV.fetch_add(1, Ordering::Relaxed);
     }
     if lines_before != (s.lines_for.clone(), s.lines.len(), s.loading_lines) {
@@ -289,25 +206,19 @@ fn tick(s: &mut State, dt: f32) {
 fn snapshot(s: &mut State) -> Value {
     let preview = {
         let p = PREVIEW_STATE.lock().unwrap_or_else(|e| e.into_inner());
-        let v = PREVIEW_VIEWS.lock().unwrap_or_else(|e| e.into_inner());
-        json!({ "busy": p.0, "error": p.1, "view": v.0, "views": v.1 })
+        json!({ "busy": p.0, "error": p.1 })
     };
-    let root_ok =
-        omsi_cfg::missing_original_essentials(std::path::Path::new(&s.config.root)).is_empty();
-    let saved: Vec<Value> = s
-        .saved_situations()
-        .iter()
-        .map(|x| json!({ "file": x.file.to_string_lossy(), "name": x.name, "saved": x.saved }))
-        .collect();
+    let root_ok = omsi_cfg::missing_original_essentials(std::path::Path::new(&s.config.root)).is_empty();
+    let saved: Vec<Value> = s.saved_situations().iter().map(|x| json!({ "file": x.file.to_string_lossy(), "name": x.name, "saved": x.saved })).collect();
     let servers: Vec<Value> = s
         .servers
         .iter()
         .map(|e| {
             let info = s.server_info.get(&e.address).map(|(_, r)| match r {
                 Ok(i) => json!({ "ok": true, "name": i.name, "motd": i.motd, "map": i.map, "players": i.players, "max_players": i.max_players, "version": i.version, "time": i.time, "weather": i.weather, "password": i.password, "vehicles": i.vehicles.len() }),
-                Err(e) => json!({ "ok": false, "error": omsi_ui::tr(e) }),
+                Err(e) => json!({ "ok": false, "error": e }),
             });
-            json!({ "name": e.name, "address": e.address, "protocol": e.protocol, "info": info, "official": omsi_net::official::is_alias(&e.address) })
+            json!({ "name": e.name, "address": e.address, "info": info, "official": omsi_net::official::is_alias(&e.address) })
         })
         .collect();
     let mod_info = s.mod_info.as_ref().map(|r| match r {
@@ -318,11 +229,7 @@ fn snapshot(s: &mut State) -> Value {
         Ok(i) => json!({ "ok": true, "info": i }),
         Err(e) => json!({ "ok": false, "error": e }),
     });
-    let in_game = if core::IN_PROCESS_GAMES {
-        GAME_RUNNING.load(Ordering::Relaxed)
-    } else {
-        s.in_game()
-    };
+    let in_game = if core::IN_PROCESS_GAMES { GAME_RUNNING.load(Ordering::Relaxed) } else { s.in_game() };
     json!({
         "lists_rev": LISTS_REV.load(Ordering::Relaxed),
         "lines_rev": LINES_REV.load(Ordering::Relaxed),
@@ -338,9 +245,8 @@ fn snapshot(s: &mut State) -> Value {
         "real_time": s.real_time(),
         "config": { "root": s.config.root, "profile": s.config.profile, "game": s.config.game },
         "root_ok": root_ok,
-        "root_problem": if root_ok { String::new() } else { omsi_ui::tr(&crate::launcher::state::root_problem(&s.config.root)).into_owned() },
+        "root_problem": if root_ok { String::new() } else { crate::launcher::state::root_problem(&s.config.root) },
         "content_dir": core::content_dir().map(|p| p.to_string_lossy().to_string()),
-        "data_dir": core::data_dir().to_string_lossy(),
         "profiles": s.profiles,
         "profile": s.profile,
         "settings": s.settings,
@@ -360,7 +266,6 @@ fn snapshot(s: &mut State) -> Value {
         "ibis": ibis,
         "cmdline": s.cmdline,
         "fresh": s.fresh.keys().collect::<Vec<_>>(),
-        "host_vehicles": s.host_vehicles(),
         "preview": preview,
     })
 }
@@ -388,26 +293,7 @@ fn act(s: &mut State, a: &Value) -> anyhow::Result<Value> {
     let what = st("do");
     match what.as_str() {
         "select_bus" => s.select_bus(&st("file")),
-        "select_map" => {
-            let file = st("file");
-            if s.choice.map != file {
-                let span = s
-                    .maps
-                    .iter()
-                    .find(|m| m.file == file)
-                    .and_then(|m| m.year_span)
-                    .filter(|_| {
-                        !["use_real_date", "use_real_year"].iter().all(|k| {
-                            s.settings
-                                .get(*k)
-                                .and_then(|v| v.as_bool())
-                                .unwrap_or(false)
-                        })
-                    });
-                s.choice.date = core::fit_date_to_years(&s.choice.date, span);
-            }
-            s.select_map(&file);
-        }
+        "select_map" => s.select_map(&st("file")),
         "paint" => {
             s.choice.paint = st("paint");
             s.touched();
@@ -447,11 +333,7 @@ fn act(s: &mut State, a: &Value) -> anyhow::Result<Value> {
         }
         "tour" => {
             let num = st("tour");
-            let other_day = s
-                .line()
-                .and_then(|l| l.tour(&num))
-                .filter(|t| !t.runs)
-                .and_then(|t| t.next_run.clone());
+            let other_day = s.line().and_then(|l| l.tours.iter().find(|t| t.number == num)).filter(|t| !t.runs).and_then(|t| t.next_run.clone());
             // a tour of another day moves the date to the next day it runs (OMSI lists only
             // the day's tours)
             if let Some(n) = other_day {
@@ -468,11 +350,7 @@ fn act(s: &mut State, a: &Value) -> anyhow::Result<Value> {
             s.pick_trip(index, departure);
         }
         "time" => {
-            s.choice.time = a
-                .get("minutes")
-                .and_then(|v| v.as_i64())
-                .unwrap_or(540)
-                .rem_euclid(24 * 60) as i32;
+            s.choice.time = a.get("minutes").and_then(|v| v.as_i64()).unwrap_or(540).rem_euclid(24 * 60) as i32;
             s.touched();
         }
         "date" => {
@@ -510,18 +388,7 @@ fn act(s: &mut State, a: &Value) -> anyhow::Result<Value> {
             s.touched();
         }
         "traffic" => {
-            s.choice.traffic = a
-                .get("value")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(30.0)
-                .clamp(
-                    0.0,
-                    if cfg!(target_os = "ios") {
-                        120.0
-                    } else {
-                        300.0
-                    },
-                ) as f32;
+            s.choice.traffic = a.get("value").and_then(|v| v.as_f64()).unwrap_or(30.0).clamp(0.0, 100.0) as f32;
             s.touched();
         }
         "flag" => {
@@ -530,7 +397,6 @@ fn act(s: &mut State, a: &Value) -> anyhow::Result<Value> {
                 "passengers" => s.choice.passengers = on,
                 "schedule" => s.choice.schedule = on,
                 "autostart" => s.choice.autostart = on,
-                "comfortable_cabin_on_start" => s.choice.comfortable_cabin_on_start = on,
                 "on_foot" => s.choice.on_foot = on,
                 other => anyhow::bail!("no such switch: {other}"),
             }
@@ -551,9 +417,7 @@ fn act(s: &mut State, a: &Value) -> anyhow::Result<Value> {
             s.save_pick = a.get("pick").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
             s.launch_last_situation();
         }
-        "launch_tutorial" => {
-            s.launch_tutorial(a.get("n").and_then(|v| v.as_u64()).unwrap_or(1) as usize)
-        }
+        "launch_tutorial" => s.launch_tutorial(a.get("n").and_then(|v| v.as_u64()).unwrap_or(1) as usize),
         "setting" => {
             let key = st("key");
             let value = a.get("value").cloned().unwrap_or(Value::Null);
@@ -562,9 +426,6 @@ fn act(s: &mut State, a: &Value) -> anyhow::Result<Value> {
         }
         "settings" => {
             if let Some(o) = a.get("values").and_then(|v| v.as_object()) {
-                if a.get("replace").and_then(|v| v.as_bool()) == Some(true) {
-                    s.settings = json!({});
-                }
                 for (k, v) in o {
                     s.settings[k.as_str()] = v.clone();
                 }
@@ -580,10 +441,7 @@ fn act(s: &mut State, a: &Value) -> anyhow::Result<Value> {
             return Ok(json!(name));
         }
         "graphics_profile_load" => {
-            let p = core::graphics_profiles()
-                .get(&st("name"))
-                .cloned()
-                .ok_or_else(|| anyhow::anyhow!("no such profile"))?;
+            let p = core::graphics_profiles().get(&st("name")).cloned().ok_or_else(|| anyhow::anyhow!("no such profile"))?;
             core::apply_graphics_profile(&p, &mut s.settings);
             s.settings_dirty = 0.3;
         }
@@ -595,11 +453,7 @@ fn act(s: &mut State, a: &Value) -> anyhow::Result<Value> {
             s.load_profile();
         }
         "profile_create" => {
-            let sex = if st("sex").is_empty() {
-                "M".to_string()
-            } else {
-                st("sex")
-            };
+            let sex = if st("sex").is_empty() { "M".to_string() } else { st("sex") };
             let p = core::create_profile(st("name").trim(), &sex)?;
             s.config.profile = p.name.clone();
             core::save_config(&s.config)?;
@@ -613,10 +467,7 @@ fn act(s: &mut State, a: &Value) -> anyhow::Result<Value> {
             s.load_profiles();
         }
         "mods" => s.load_mods(),
-        "mod_toggle" => s.mod_toggle(
-            st("id"),
-            a.get("on").and_then(|v| v.as_bool()).unwrap_or(true),
-        ),
+        "mod_toggle" => s.mod_toggle(st("id"), a.get("on").and_then(|v| v.as_bool()).unwrap_or(true)),
         "mod_remove" => s.mod_remove(st("id")),
         "mod_install" => {
             s.mod_mode = match st("mode").as_str() {
@@ -631,17 +482,10 @@ fn act(s: &mut State, a: &Value) -> anyhow::Result<Value> {
             // with what it lacks, and nothing is saved (as the launcher's own page does)
             let chosen = st("path").trim().to_string();
             omsi_cfg::content_changed();
-            let missing = if chosen.is_empty() {
-                Vec::new()
-            } else {
-                omsi_cfg::missing_original_essentials(std::path::Path::new(&chosen))
-            };
+            let missing = if chosen.is_empty() { Vec::new() } else { omsi_cfg::missing_original_essentials(std::path::Path::new(&chosen)) };
             if !missing.is_empty() {
                 let shown: Vec<&str> = missing.iter().map(String::as_str).take(6).collect();
-                anyhow::bail!(
-                    "{chosen} is not a complete OMSI 2 installation - it lacks {}",
-                    shown.join(", ")
-                );
+                anyhow::bail!("{chosen} is not a complete OMSI 2 installation - it lacks {}", shown.join(", "));
             }
             use_root(s, chosen)?;
         }
@@ -649,23 +493,13 @@ fn act(s: &mut State, a: &Value) -> anyhow::Result<Value> {
             omsi_cfg::content_changed();
             s.load_content();
         }
-        "lines" => s.load_lines(),
-        "delete_situation" => {
-            let deleted = core::delete_situation(&s.choice.map, std::path::Path::new(&st("file")))?;
-            s.last_sit = None;
-            return Ok(json!(deleted));
-        }
         "server_add" => {
             let address = st("address").trim().to_string();
             if address.is_empty() {
                 anyhow::bail!("no address");
             }
             if !s.servers.iter().any(|e| e.address == address) {
-                s.servers.push(ServerEntry {
-                    name: st("name"),
-                    address: address.clone(),
-                    protocol: JoinProto::Auto,
-                });
+                s.servers.push(ServerEntry { name: st("name"), address: address.clone() });
                 s.save_servers();
             }
             s.ask_server(&address, 0.0);
@@ -675,32 +509,14 @@ fn act(s: &mut State, a: &Value) -> anyhow::Result<Value> {
             s.servers.retain(|e| e.address != address);
             s.save_servers();
         }
-        "server_protocol" => {
-            let address = st("address");
-            let protocol = serde_json::from_value(json!(st("proto"))).unwrap_or_default();
-            if let Some(e) = s.servers.iter_mut().find(|e| e.address == address) {
-                e.protocol = protocol;
-                s.save_servers();
-            }
-        }
-        "server_ask" => s.ask_server(
-            &st("address"),
-            a.get("every").and_then(|v| v.as_f64()).unwrap_or(10.0) as f32,
-        ),
+        "server_ask" => s.ask_server(&st("address"), a.get("every").and_then(|v| v.as_f64()).unwrap_or(10.0) as f32),
         "server_join" => {
-            let address = st("address");
-            let proto = match a.get("proto").and_then(Value::as_str) {
-                Some("udp") => JoinProto::Udp,
-                Some("ws" | "websocket") => JoinProto::WebSocket,
-                Some(_) => JoinProto::Auto,
-                None => s
-                    .servers
-                    .iter()
-                    .find(|e| e.address == address)
-                    .map(|e| e.protocol)
-                    .unwrap_or_default(),
+            let proto = match st("proto").as_str() {
+                "udp" => JoinProto::Udp,
+                "ws" => JoinProto::WebSocket,
+                _ => JoinProto::Auto,
             };
-            s.join_server(&address, proto);
+            s.join_server(&st("address"), proto);
         }
         "server_leave" => s.leave_server(),
         "stop" => s.stop(a.get("pid").and_then(|v| v.as_u64()).unwrap_or(0) as u32),
@@ -713,20 +529,8 @@ fn act(s: &mut State, a: &Value) -> anyhow::Result<Value> {
         "dismiss_crash" => s.crash = None,
         "dismiss_disconnected" => s.disconnected = None,
         "diagnostics" => {
-            let value = crate::support_bundle::snapshot(
-                None,
-                &crate::settings::Settings::load(),
-                None,
-                None,
-                "launcher",
-            );
-            let out = core::data_dir().join("support").join(format!(
-                "openOMSI-support-{}.json",
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0)
-            ));
+            let value = crate::support_bundle::snapshot(None, &crate::settings::Settings::load(), None, None, "launcher");
+            let out = core::data_dir().join("support").join(format!("openOMSI-support-{}.json", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)));
             if let Some(d) = out.parent() {
                 std::fs::create_dir_all(d)?;
             }
@@ -748,12 +552,7 @@ enum PreviewMsg {
     Want(crate::launcher::showroom::Look),
     Orbit(f32, f32),
     Zoom(f32),
-    View(crate::launcher::showroom::PreviewView),
-    Frame {
-        w: u32,
-        h: u32,
-        reply: std::sync::mpsc::Sender<Option<(u32, u32, Vec<u8>)>>,
-    },
+    Frame { w: u32, h: u32, reply: std::sync::mpsc::Sender<Option<(u32, u32, Vec<u8>)>> },
     Release,
 }
 
@@ -762,9 +561,6 @@ static PREVIEW: Mutex<Option<std::sync::mpsc::Sender<PreviewMsg>>> = Mutex::new(
 /// What the preview is doing, for the Swift side to show: a bus being read, or why there is
 /// no picture (no graphics device, a bus that cannot be read).
 static PREVIEW_STATE: Mutex<(bool, Option<String>)> = Mutex::new((false, None));
-
-static PREVIEW_VIEWS: Mutex<(&'static str, Vec<&'static str>)> =
-    Mutex::new(("outside", Vec::new()));
 
 fn preview_state(busy: bool, error: Option<String>) {
     *PREVIEW_STATE.lock().unwrap_or_else(|e| e.into_inner()) = (busy, error);
@@ -777,11 +573,7 @@ fn preview_send(m: PreviewMsg) -> bool {
             return true;
         }
         let (tx, rx) = std::sync::mpsc::channel();
-        if std::thread::Builder::new()
-            .name("launcher preview".into())
-            .spawn(move || preview_thread(rx))
-            .is_err()
-        {
+        if std::thread::Builder::new().name("launcher preview".into()).spawn(move || preview_thread(rx)).is_err() {
             return false;
         }
         *g = Some(tx);
@@ -801,7 +593,6 @@ fn preview_release() {
 
 fn preview_thread(rx: std::sync::mpsc::Receiver<PreviewMsg>) {
     let mut renderer: Option<omsi_render::Renderer> = None;
-    let mut quality = crate::launcher::showroom::Quality::now();
     let mut failed = false;
     let mut showroom = crate::launcher::showroom::Showroom::new();
     let mut last = Instant::now();
@@ -809,17 +600,9 @@ fn preview_thread(rx: std::sync::mpsc::Receiver<PreviewMsg>) {
     let mut asked = Instant::now();
     while let Ok(m) = rx.recv() {
         match m {
-            PreviewMsg::Want(look) => {
-                if showroom.follow(&mut quality, false) {
-                    renderer = None;
-                    failed = false;
-                    delivered = u64::MAX;
-                }
-                showroom.want(look);
-            }
+            PreviewMsg::Want(look) => showroom.want(look),
             PreviewMsg::Orbit(dx, dy) => showroom.orbit(dx, dy),
             PreviewMsg::Zoom(k) => showroom.zoom_by(k),
-            PreviewMsg::View(v) => showroom.set_view(v),
             PreviewMsg::Release => return,
             PreviewMsg::Frame { w, h, reply } => {
                 // (asked again after a pause: a preview that came back on the screen gets the
@@ -829,23 +612,13 @@ fn preview_thread(rx: std::sync::mpsc::Receiver<PreviewMsg>) {
                 }
                 asked = Instant::now();
                 if renderer.is_none() && !failed {
+                    let settings = crate::settings::Settings::load();
                     let instance = crate::startup::graphics_instance();
-                    match pollster::block_on(omsi_render::Renderer::new_with(
-                        &instance,
-                        None,
-                        Some(wgpu::TextureFormat::Rgba8UnormSrgb),
-                        quality.options,
-                    )) {
+                    match pollster::block_on(omsi_render::Renderer::new_with(&instance, None, Some(wgpu::TextureFormat::Rgba8UnormSrgb), crate::launcher::showroom_options(&settings))) {
                         Ok(r) => renderer = Some(r),
                         Err(e) => {
                             log::warn!("launcher preview: no renderer: {e:#}");
-                            preview_state(
-                                false,
-                                Some(format!(
-                                    "{}: {e:#}",
-                                    omsi_ui::tr("No graphics device for the preview")
-                                )),
-                            );
+                            preview_state(false, Some(format!("No graphics device for the preview: {e:#}")));
                             failed = true;
                         }
                     }
@@ -858,8 +631,6 @@ fn preview_thread(rx: std::sync::mpsc::Receiver<PreviewMsg>) {
                 last = Instant::now();
                 showroom.update(r, dt);
                 preview_state(showroom.busy, showroom.error.clone());
-                *PREVIEW_VIEWS.lock().unwrap_or_else(|e| e.into_inner()) =
-                    (showroom.view.name(), showroom.views());
                 let picture = showroom.preview(r, w, h).filter(|_| showroom.has_picture());
                 if picture.is_none() || showroom.drawn == delivered {
                     let _ = reply.send(None);
@@ -883,7 +654,6 @@ fn want_preview(s: &State) {
         map: c.map.clone(),
         bus: c.bus.clone(),
         paint: c.paint.clone(),
-        paint_index: None,
         weather: c.weather.clone(),
         time: c.time,
         date: c.date.clone(),
@@ -895,33 +665,20 @@ fn want_preview(s: &State) {
 ///
 /// # Safety
 /// `out` points at `cap` writable bytes; `out_w` and `out_h` at writable u32s.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openomsi_preview_frame(
-    w: u32,
-    h: u32,
-    out: *mut u8,
-    cap: usize,
-    out_w: *mut u32,
-    out_h: *mut u32,
-) -> i32 {
+#[no_mangle]
+pub unsafe extern "C" fn openomsi_preview_frame(w: u32, h: u32, out: *mut u8, cap: usize, out_w: *mut u32, out_h: *mut u32) -> i32 {
     if let Some(s) = STATE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         want_preview(s);
     }
     let (tx, rx) = std::sync::mpsc::channel();
-    if !preview_send(PreviewMsg::Frame {
-        w: w.clamp(16, 4096),
-        h: h.clamp(16, 4096),
-        reply: tx,
-    }) {
+    if !preview_send(PreviewMsg::Frame { w: w.clamp(16, 4096), h: h.clamp(16, 4096), reply: tx }) {
         return 0;
     }
     match rx.recv() {
         Ok(Some((pw, ph, px))) if px.len() <= cap && !out.is_null() => {
-            unsafe {
-                std::ptr::copy_nonoverlapping(px.as_ptr(), out, px.len());
-                *out_w = pw;
-                *out_h = ph;
-            }
+            std::ptr::copy_nonoverlapping(px.as_ptr(), out, px.len());
+            *out_w = pw;
+            *out_h = ph;
             1
         }
         _ => 0,
@@ -929,19 +686,12 @@ pub unsafe extern "C" fn openomsi_preview_frame(
 }
 
 /// The preview turned by a drag (points) or zoomed (a factor).
-#[unsafe(no_mangle)]
+#[no_mangle]
 pub extern "C" fn openomsi_preview_orbit(dx: f32, dy: f32) {
     preview_send(PreviewMsg::Orbit(dx, dy));
 }
 
-#[unsafe(no_mangle)]
+#[no_mangle]
 pub extern "C" fn openomsi_preview_zoom(k: f32) {
     preview_send(PreviewMsg::Zoom(k.clamp(0.5, 2.0)));
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn openomsi_preview_view(view: u32) {
-    if let Some(v) = crate::launcher::showroom::PreviewView::ALL.get(view as usize) {
-        preview_send(PreviewMsg::View(*v));
-    }
 }

@@ -31,9 +31,6 @@ forbid omsi-render omsi-vehicle
 
 # File formats and content stay below the simulation and presentation.
 forbid omsi-cfg omsi-*
-# The independent publisher format has no game dependencies; cfg supplies its VFS adapter.
-allow omsi-cfg omsi-pack
-forbid omsi-pack omsi-*
 forbid omsi-o3d omsi-sim
 forbid omsi-o3d omsi-render
 forbid omsi-texture omsi-sim
@@ -54,16 +51,6 @@ forbid omsi-script omsi-sim
 forbid omsi-script omsi-render
 forbid omsi-geometry omsi-sim
 forbid omsi-geometry omsi-render
-
-# The trolleybus's wire, poles and traction are pure state and physics on the base layer: they
-# know no other crate of the game (and nothing of how they are shown or heard).
-forbid omsi-trolley omsi-sim
-forbid omsi-trolley omsi-render
-forbid omsi-trolley omsi-audio
-forbid omsi-trolley omsi-scene
-forbid omsi-trolley omsi-vehicle
-forbid omsi-trolley omsi-script
-forbid omsi-trolley omsi-ui
 
 # Transport and plugin hosting do not know the game.
 forbid omsi-net omsi-sim
@@ -109,14 +96,6 @@ forbid omsi-scene omsi-input
 forbid omsi-scene omsi-xr
 forbid omsi-scene omsi-launcher-*
 
-# The navigator draws what the game tells it each frame (`NavFrame`): no input, sound,
-# network session, plugins or launcher in it.
-forbid omsi-navigator omsi-input
-forbid omsi-navigator omsi-audio
-forbid omsi-navigator omsi-net
-forbid omsi-navigator omsi-plugin
-forbid omsi-navigator omsi-launcher-*
-
 # The input devices read controllers and keys: they neither draw nor sound, nor know the network,
 # the plugins or the launcher.
 forbid omsi-input omsi-render
@@ -143,13 +122,6 @@ forbid omsi-lan omsi-audio
 forbid omsi-lan omsi-ui
 forbid omsi-lan omsi-launcher-*
 
-forbid omsi-remote omsi-render
-forbid omsi-remote omsi-audio
-forbid omsi-remote omsi-ui
-forbid omsi-remote omsi-net
-forbid omsi-remote omsi-lan
-forbid omsi-remote omsi-launcher-*
-
 # The platform services (updates, presence) know nothing of the game: no simulation, drawing,
 # sound or network sessions.
 forbid omsi-platform omsi-sim
@@ -165,14 +137,6 @@ forbid omsi-photo omsi-audio
 forbid omsi-photo omsi-ui
 forbid omsi-photo omsi-net
 forbid omsi-photo omsi-launcher-*
-
-# The interface's machine translation knows omsi-ui's fallback hook and nothing of the game.
-forbid omsi-mt omsi-sim
-forbid omsi-mt omsi-render
-forbid omsi-mt omsi-audio
-forbid omsi-mt omsi-net
-forbid omsi-mt omsi-scene
-forbid omsi-mt omsi-launcher-*
 
 # The launcher's data side (what `omsi-launcher --cli` offers a terminal too) knows nothing of
 # its front ends: the model and the page's commands stand on it, never the other way round.
@@ -195,5 +159,5 @@ forbid omsi-guard omsi-scene
 forbid omsi-guard omsi-audio
 forbid omsi-guard omsi-launcher-model
 
-# Net lines of Rust (added minus removed) a change may add to crates/omsi-app, its tests aside.
-app-growth 300
+# Lines of Rust in crates/omsi-app (may grow 2 % past this; lower with --update).
+app-lines 73218

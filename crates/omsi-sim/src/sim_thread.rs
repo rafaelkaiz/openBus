@@ -1,5 +1,4 @@
-//! The simulation's own thread, pipelined with the picture (the game's `sim_thread` setting,
-//! on by default; `OMSI_SIM_THREAD=0` / `=1` over it - see `set_enabled`).
+//! The simulation's own thread, pipelined with the picture (`OMSI_SIM_THREAD`, off unless set).
 //!
 //! The window's frame runs its stages one after the other on the main thread (`WINDOW_FRAME`;
 //! the simulation's once per tick of the fixed step, see `tick`), so a frame costs the
@@ -34,12 +33,12 @@
 //! side (where the stages owe the step, where it starts and joins) is `omsi-app`'s
 //! `sim_thread`.
 
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::mpsc;
 use std::time::Instant;
 
-use crate::ai_traffic::TrafficSim;
 use crate::ai_traffic::model::PlayerBox;
+use crate::ai_traffic::TrafficSim;
 use crate::people::{PeopleSim, PlayerBusView};
 use crate::scenery::SceneryState;
 use crate::world_data::WorldData;
@@ -73,25 +72,16 @@ impl SimThread {
     pub fn spawn() -> std::io::Result<SimThread> {
         // (one job at a time: the slot holds the next while one runs, never more)
         let (tx, rx) = mpsc::sync_channel::<Job>(1);
-        let handle = std::thread::Builder::new()
-            .name("sim".into())
-            .spawn(move || {
-                for job in rx {
-                    job();
-                }
-            })?;
-        Ok(SimThread {
-            jobs: Some(tx),
-            handle: Some(handle),
-        })
+        let handle = std::thread::Builder::new().name("sim".into()).spawn(move || {
+            for job in rx {
+                job();
+            }
+        })?;
+        Ok(SimThread { jobs: Some(tx), handle: Some(handle) })
     }
 
     /// `step` on `state`, on the sim thread; `InFlight::join` gives the state back.
-    pub fn start<T: Send + 'static>(
-        &self,
-        state: T,
-        step: impl FnOnce(&mut T) + Send + 'static,
-    ) -> InFlight<T> {
+    pub fn start<T: Send + 'static>(&self, state: T, step: impl FnOnce(&mut T) + Send + 'static) -> InFlight<T> {
         let (tx, rx) = mpsc::sync_channel(1);
         let job: Job = Box::new(move || {
             let _ = tx.send(run_step(state, step));
@@ -130,9 +120,7 @@ impl<T> InFlight<T> {
         let t = Instant::now();
         let (state, secs, panic) = match self {
             InFlight::Done(o) => o,
-            InFlight::Thread(rx) => rx
-                .recv()
-                .expect("the sim thread sends every step's state back"),
+            InFlight::Thread(rx) => rx.recv().expect("the sim thread sends every step's state back"),
         };
         if let Some(p) = panic {
             resume_unwind(p);
@@ -192,18 +180,10 @@ impl SimJob {
     /// stage); after the ticks the scenery scripts, which read the lights so too. Without the
     /// traffic here there is none: the people see no traffic, its lights read unlinked.
     fn run(&mut self) {
-        let ticks = self
-            .traffic
-            .as_ref()
-            .map_or(0, |(_, o)| o.len())
-            .max(self.people.as_ref().map_or(0, |(_, o, _)| o.len()));
+        let ticks = self.traffic.as_ref().map_or(0, |(_, o)| o.len()).max(self.people.as_ref().map_or(0, |(_, o, _)| o.len()));
         for k in 0..ticks {
             let t = Instant::now();
-            if let Some(owed) = self
-                .traffic
-                .as_mut()
-                .and_then(|(sim, owed)| owed.get(k).map(|o| (sim, o)))
-            {
+            if let Some(owed) = self.traffic.as_mut().and_then(|(sim, owed)| owed.get(k).map(|o| (sim, o))) {
                 owed.0.advance(owed.1.dt, owed.1.player);
             }
             let after_traffic = Instant::now();
@@ -221,11 +201,7 @@ impl SimJob {
         if let Some((state, step)) = self.scenery.take() {
             let mut state = state;
             let traffic = self.traffic.as_ref().map(|(sim, _)| &**sim);
-            let phase = |c: usize, li: usize| {
-                traffic
-                    .map(|t| t.light_vars(c, li))
-                    .unwrap_or((crate::traffic::UNLINKED_PHASE as f32, 0.0))
-            };
+            let phase = |c: usize, li: usize| traffic.map(|t| t.light_vars(c, li)).unwrap_or((crate::traffic::UNLINKED_PHASE as f32, 0.0));
             step(&mut state, &phase);
             self.scenery = Some((state, Box::new(|_, _| {})));
         }
@@ -261,70 +237,11 @@ pub struct Pipeline {
     stand_in: Option<Box<TrafficSim>>,
     /// The scenery came back from a step whose commands the view has not applied yet.
     scenery_stepped: bool,
-    lag: DrawnLag,
-    started: Option<Instant>,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct DrawnLag {
-    now: f32,
-    last: f32,
-    span: f32,
-    lag: f32,
-}
-
-impl DrawnLag {
-    const SPAN: f32 = 0.25;
-    const EASE: f32 = 0.1;
-
-    pub(crate) fn note(&mut self, owed: f32, frame_secs: f32) {
-        let frame_secs = frame_secs.max(0.0);
-        self.now = self.now.max(owed);
-        self.span += frame_secs;
-        if self.span >= Self::SPAN {
-            self.last = self.now;
-            self.now = 0.0;
-            self.span = 0.0;
-        }
-        let most = self.now.max(self.last);
-        self.lag = if most >= self.lag {
-            most
-        } else {
-            (self.lag - Self::EASE * frame_secs).max(most)
-        };
-    }
-
-    pub(crate) fn behind(&self, behind: f32, owed: f32) -> f32 {
-        behind + self.lag.max(owed) - owed
-    }
-}
-
-static ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Whether the window's simulation steps go to the sim thread: decided once, as the game
-/// starts (`set_enabled`), never in the middle of a session; off until then (the offscreen
-/// run and the tests step inline).
+/// `OMSI_SIM_THREAD`: the window's simulation steps go to the sim thread.
 pub fn enabled() -> bool {
-    ENABLED.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-/// The game's choice for the session to come: `OMSI_SIM_THREAD` when it is set (`0`,
-/// `false`, `off` or `no`: inline; anything else: the sim thread), else `setting`.
-pub fn set_enabled(setting: bool) -> bool {
-    let on = choice(omsi_cfg::flags::OMSI_SIM_THREAD.var(), setting);
-    ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
-    on
-}
-
-/// `OMSI_SIM_THREAD`'s value over the setting (see `set_enabled`).
-fn choice(var: Option<&str>, setting: bool) -> bool {
-    match var {
-        Some(v) => !matches!(
-            v.trim().to_ascii_lowercase().as_str(),
-            "0" | "false" | "off" | "no"
-        ),
-        None => setting,
-    }
+    omsi_cfg::flags::OMSI_SIM_THREAD.is_set()
 }
 
 /// An empty traffic: nothing on the road, no lanes. It stands in `Traffic::sim` while the real
@@ -333,13 +250,7 @@ fn empty_traffic() -> TrafficSim {
     TrafficSim::assemble(
         std::path::Path::new(""),
         Default::default(),
-        crate::ai_traffic::setup::RandomTypes {
-            types: Vec::new(),
-            groups: Vec::new(),
-            group_curves: false,
-            group_uvg: Vec::new(),
-            uvg_defaults: Vec::new(),
-        },
+        crate::ai_traffic::setup::RandomTypes { types: Vec::new(), groups: Vec::new(), group_curves: false, group_uvg: Vec::new(), uvg_defaults: Vec::new() },
         Vec::new(),
         Default::default(),
         (Vec::new(), Vec::new()),
@@ -361,14 +272,6 @@ impl Pipeline {
     /// tick, the player's box as the stage saw it). The frame's ticks are made in their order.
     pub fn owe_traffic(&mut self, dt: f32, player: Option<PlayerBox>) {
         self.owed.push(OwedStep { dt, player });
-    }
-
-    pub fn traffic_behind(&self, behind: f32) -> f32 {
-        self.lag.behind(behind, self.owed_secs())
-    }
-
-    fn owed_secs(&self) -> f32 {
-        self.owed.iter().map(|o| o.dt).sum()
     }
 
     /// Whether the scripted stage leaves the scenery's step to the sim thread this frame: the
@@ -419,28 +322,14 @@ impl Pipeline {
     /// empty one stands in for it until `join`), the people (taken out of the frame by the
     /// caller, given back by `join`; with no people's step owed they are given back at
     /// once) and the scenery (an empty list meanwhile). Nothing owed, nothing starts.
-    pub fn start(
-        &mut self,
-        sim: Option<&mut TrafficSim>,
-        scenery: Option<&mut SceneryState>,
-        people: Option<PeopleSim>,
-    ) -> Option<PeopleSim> {
+    pub fn start(&mut self, sim: Option<&mut TrafficSim>, scenery: Option<&mut SceneryState>, people: Option<PeopleSim>) -> Option<PeopleSim> {
         if self.out.is_some() {
             return people;
         }
-        let now = Instant::now();
-        let frame_secs = self
-            .started
-            .replace(now)
-            .map_or(0.0, |t| (now - t).as_secs_f32());
-        self.lag.note(self.owed_secs(), frame_secs);
         let mut job = SimJob::default();
         let owed = std::mem::take(&mut self.owed);
         if let (false, Some(sim)) = (owed.is_empty(), sim) {
-            let mut out = self
-                .stand_in
-                .take()
-                .unwrap_or_else(|| Box::new(empty_traffic()));
+            let mut out = self.stand_in.take().unwrap_or_else(|| Box::new(empty_traffic()));
             std::mem::swap(sim, &mut *out);
             job.traffic = Some((out, owed));
         }
@@ -473,14 +362,8 @@ impl Pipeline {
     /// Everything out on the sim thread back in place (waits for it), the people given back
     /// to the caller. Nothing out: nothing.
     /// `sim`, `scenery`: where the traffic's simulation and the scenery stand in the frame.
-    pub fn join(
-        &mut self,
-        sim: Option<&mut TrafficSim>,
-        scenery: Option<&mut SceneryState>,
-    ) -> (Joined, Option<PeopleSim>) {
-        let Some(f) = self.out.take() else {
-            return (Joined::default(), None);
-        };
+    pub fn join(&mut self, sim: Option<&mut TrafficSim>, scenery: Option<&mut SceneryState>) -> (Joined, Option<PeopleSim>) {
+        let Some(f) = self.out.take() else { return (Joined::default(), None) };
         let (job, _, waited) = f.join();
         if let Some((mut back, _)) = job.traffic {
             match sim {
@@ -504,22 +387,10 @@ impl Pipeline {
         }
         let people = job.people.map(|(p, owed, took)| {
             let dt = owed.iter().map(|o| o.dt).sum();
-            self.people_stepped = Some(PeopleStepped {
-                took,
-                dt,
-                secs: job.people_secs,
-            });
+            self.people_stepped = Some(PeopleStepped { took, dt, secs: job.people_secs });
             p
         });
-        (
-            Joined {
-                traffic: job.traffic_secs,
-                people: job.people_secs,
-                scenery: job.scenery_secs,
-                waited,
-            },
-            people,
-        )
+        (Joined { traffic: job.traffic_secs, people: job.people_secs, scenery: job.scenery_secs, waited }, people)
     }
 
     /// Something is out on the sim thread.

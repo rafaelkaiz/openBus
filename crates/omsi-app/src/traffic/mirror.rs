@@ -13,7 +13,6 @@ impl Traffic {
             return;
         }
         self.sim.mirror = on;
-        self.sim.accident_session_changed();
         if !on {
             let day_time = self.sim.day_time;
             for ctl in &mut self.sim.lights {
@@ -43,20 +42,12 @@ impl Traffic {
         id: u64,
         ty: Arc<VehicleType>,
         scheme: Option<usize>,
-        context: &omsi_net::ai_context::Context,
-        hof: Option<Arc<omsi_vehicle::Hof>>,
+        scheduled: bool,
         pos: DVec3,
         heading: f64,
     ) -> usize {
         let mut host = omsi_sim::VehicleHost::new(omsi_sim::SimClock::default());
-        host.remote_sound_triggers = true;
         host.font_lib = Some(world.fonts.clone());
-        host.hof = hof;
-        if let Some((_, wind, street)) = &self.script_environment {
-            host.wind = *wind;
-            host.street_cond = *street;
-        }
-        crate::lan_world::apply_ai_context(&mut host, context);
         let scheme = scheme.filter(|i| *i < ty.paint_schemes.len());
         host.paint_scheme = Some(scheme);
         let mut vehicle = VehicleInstance::new(ty.clone(), host);
@@ -89,7 +80,7 @@ impl Traffic {
             ignore_lead: None,
             crawl: 0.0,
             progress: (0.0, 0.0),
-            bus: (context.active > 0.5).then(|| Box::new(BusService::new(Vec::new()))),
+            bus: scheduled.then(|| Box::new(BusService::new(Vec::new()))),
             half_width,
             yielding: false,
             exit_wait: false,
@@ -97,6 +88,7 @@ impl Traffic {
             since_player_at_light: f32::MAX,
             reserved: Vec::new(),
             amber: None,
+            amber_start: false,
             passing: None,
             gone: false,
             fresh: 0.0,
@@ -134,20 +126,14 @@ impl Traffic {
             guard: Default::default(),
         });
         self.looks.forget(id);
-        self.events.push(TrafficEvent::Spawned {
-            id,
-            ty: ty.clone(),
-            scheme,
-            trailers,
-        });
+        self.events.push(TrafficEvent::Spawned { id, ty: ty.clone(), scheme, trailers });
         self.sim.cars.len() - 1
     }
 
     /// A vehicle type the traffic has loaded already (the random traffic's types and the
     /// coupled parts), by file.
     pub fn loaded_type(&self, path: &Path) -> Option<Arc<VehicleType>> {
-        self.sim
-            .types
+        self.sim.types
             .iter()
             .map(|t| &t.0)
             .chain(self.sim.trailer_types.values().flatten())

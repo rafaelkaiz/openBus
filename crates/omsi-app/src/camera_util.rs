@@ -1,8 +1,83 @@
-//! The game's camera helpers: the follow and offscreen cameras, and drawing the mirrors;
-//! the geometry they use is `omsi_scene::camera_util`.
+//! Camera helpers: the default and follow cameras, picking rays, the orbit distance, and the mirrors.
 
 use super::*;
-pub(crate) use omsi_scene::camera_util::*;
+
+/// Default camera from `[mapcam]`: tile x, tile y, x, z, y, yaw, pitch, distance.
+pub(crate) fn default_camera(world: &World) -> Camera {
+    let mc = &world.global.map_cam;
+    if mc.len() >= 8 {
+        let tx = mc[0];
+        let ty = mc[1];
+        let x = tx * omsi_map::tile_size() + mc[2];
+        let z = mc[3];
+        let y = ty * omsi_map::tile_size() + mc[4];
+        let yaw = mc[5] as f32;
+        let pitch = mc[6] as f32;
+        let dist = mc[7] as f32;
+        let mut cam = Camera {
+            position: DVec3::new(x, y, z),
+            yaw,
+            pitch,
+            roll: 0.0,
+            fov_deg: 60.0,
+            near: 0.1,
+            far: 6000.0,
+        };
+        // the editor camera orbits the point at `dist`; step back along the view direction
+        cam.position -= (cam.forward() * dist).as_dvec3();
+        cam.position.z = cam.position.z.max(z + 5.0);
+        cam
+    } else {
+        Camera {
+            position: DVec3::new(150.0, 150.0, 60.0),
+            yaw: 0.0,
+            pitch: -20.0,
+            roll: 0.0,
+            fov_deg: 60.0,
+            near: 0.1,
+            far: 6000.0,
+        }
+    }
+}
+
+/// Can the ray from `o` along `dir` (vehicle frame) come near mesh `i` of the type, posed
+/// by `xf`? `widen` is the extra angle (radians) of the rays spread around it. The hover
+/// test cast a ray at every triangle of the whole bus each frame - 0.7 ms of the main
+/// thread on a fast machine, three times that on a slow one - while the mouse was over
+/// nothing; a sphere per mesh passes most of them by.
+pub(crate) fn ray_may_hit(
+    ty: &omsi_sim::VehicleType,
+    i: usize,
+    xf: &glam::Mat4,
+    o: Vec3,
+    dir: Vec3,
+    widen: f32,
+) -> bool {
+    let Some(&(c, r)) = ty.mesh_bounds.get(i) else {
+        return true;
+    };
+    if r <= 0.0 {
+        return true;
+    }
+    let scale = xf
+        .x_axis
+        .truncate()
+        .length()
+        .max(xf.y_axis.truncate().length())
+        .max(xf.z_axis.truncate().length());
+    let c = xf.transform_point3(c);
+    let r = r * scale + (c - o).length() * widen + 0.01;
+    omsi_geometry::ray_near_sphere(o, dir.normalize_or_zero(), c, r)
+}
+
+/// How far the outside camera sits from the bus: at the start, and the nearest and
+/// farthest the wheel or +/- take it. The old 18 m default with a 200 m maximum was a
+/// helicopter view; a bus is 11 m long and reads best from ten.
+pub(crate) const ORBIT_DEFAULT: f32 = 10.0;
+
+pub(crate) const ORBIT_MIN: f32 = 3.5;
+
+pub(crate) const ORBIT_MAX: f32 = 40.0;
 
 /// `--look yaw,pitch`: how far the head is turned in an offscreen run.
 pub(crate) fn look_of(args: &Args) -> (f32, f32) {
@@ -25,6 +100,23 @@ pub(crate) fn offscreen_orbit() -> f32 {
         .var()
         .and_then(|v| v.trim().parse().ok())
         .unwrap_or(18.0)
+}
+
+/// The angle one pixel subtends vertically, so that a pick tolerance can be stated in
+/// pixels and mean the same at any window size or field of view.
+pub(crate) fn pixel_angle(cam: &Camera, height: f32) -> f32 {
+    2.0 * (cam.fov_deg.to_radians() * 0.5).tan() / height.max(1.0)
+}
+
+/// World-space ray through a window pixel: (camera position, unit direction).
+pub(crate) fn cursor_ray(cam: &Camera, x: f32, y: f32, w: f32, h: f32) -> (DVec3, Vec3) {
+    let (_, d) = cam.ray(
+        x / w * 2.0 - 1.0,
+        1.0 - y / h * 2.0,
+        w / h.max(1.0),
+        cam.position,
+    );
+    (cam.position, d)
 }
 
 /// The AI car to follow: an id, "auto" = the first overtaker, "moving" = the oldest car
@@ -60,12 +152,7 @@ pub(crate) fn follow_id(args: &Args, traffic: Option<&traffic::Traffic>) -> Opti
             if let Some(id) = BUS.with(|c| c.get()).filter(|id| t.car_pose(*id).is_some()) {
                 return Some(id);
             }
-            let id = t
-                .cars
-                .iter()
-                .filter(|c| c.is_bus() && c.state.speed > 2.0)
-                .map(|c| c.id)
-                .min()?;
+            let id = t.cars.iter().filter(|c| c.is_bus() && c.state.speed > 2.0).map(|c| c.id).min()?;
             BUS.with(|c| c.set(Some(id)));
             Some(id)
         }
@@ -172,11 +259,68 @@ const MIRROR_NIGHT_DIM: f32 = 0.8;
 /// from the driver's seat - was never redrawn and stood frozen.
 const MIRROR_MIN_RADIUS: f32 = 0.3;
 
+/// Whether a mirror is in the picture of `view` (camera and aspect): its camera's place as
+/// a sphere of the `[add_camera_reflexion_2]` radius (a point for `[add_camera_reflexion]`)
+/// against the view's frustum, as Omsi.exe tests it (0x6f611f, 0x7f41ac) before it redraws
+/// a mirror.
+fn mirror_in_view(eye: DVec3, radius: f32, view: &(Camera, f32)) -> bool {
+    let (cam, aspect) = view;
+    let d = (eye - cam.position).as_vec3();
+    let f = cam.forward();
+    let (r, u) = (cam.right(), cam.up());
+    let z = d.dot(f);
+    if z < -radius {
+        return false;
+    }
+    let tan_y = (cam.fov_deg.to_radians() * 0.5).tan();
+    let tan_x = tan_y * aspect;
+    let slack_x = radius * (1.0 + tan_x * tan_x).sqrt();
+    let slack_y = radius * (1.0 + tan_y * tan_y).sqrt();
+    d.dot(r).abs() <= z.max(0.0) * tan_x + slack_x && d.dot(u).abs() <= z.max(0.0) * tan_y + slack_y
+}
+
 /// A mirror's picture is drawn this wide over its height (Omsi.exe sub_6f6468 gives the
 /// reflection cameras' projection 1.6 on their square textures), and the mirror meshes show
 /// its middle: drawn square, a mirror showed a slice two thirds as wide as OMSI's - the
 /// strip of the bus at its edge and hardly any of the lane beside it.
 const MIRROR_ASPECT: f32 = 1.6;
+
+/// A mirror's camera as Omsi.exe aims it, every frame (0x6f6468 -> 0x7ed0e8): the yaw and
+/// pitch of an `[add_camera_reflexion]` are not where it looks but which way the mirror's
+/// face is turned - (cos p sin y, cos p cos y, sin p) in the vehicle's frame (0x7edfd0); the
+/// ray from the eye of the view being drawn to the mirror is reflected in that face, and the
+/// camera looks along the reflection (yaw 90 - atan2(forward, right) and its elevation) from
+/// the mirror - what a mirror shows whoever looks into it. `off` is the player's own turn of
+/// the mirror (Ctrl+Alt+arrows), which turns the face. (The yaw was turned round instead,
+/// which happened to fit a mirror facing straight back at the driver and no other: the left
+/// mirrors, the kerb-side blind-spot mirrors and the door monitors of many buses looked into
+/// the saloon or at the sky.)
+pub(crate) fn mirror_view(v: &omsi_sim::VehicleInstance, c: &omsi_vehicle::Camera, eye: DVec3, off: [f32; 2]) -> omsi_vehicle::Camera {
+    mirror_view_in(v.position, v.body_rotation(), c, eye, off)
+}
+
+/// [`mirror_view`] for a camera of a body at `position`, turned by `rot` (a rear section's).
+/// A `[add_camera_reflexion_static]` camera (`fixed`) is no mirror: it looks along its own
+/// yaw and pitch (and the player's turn of it), wherever the eye is.
+fn mirror_view_in(position: DVec3, rot: glam::Mat4, c: &omsi_vehicle::Camera, eye: DVec3, off: [f32; 2]) -> omsi_vehicle::Camera {
+    if c.fixed {
+        return omsi_vehicle::Camera { yaw: c.yaw + off[0], pitch: (c.pitch + off[1]).clamp(-89.0, 89.0), ..c.clone() };
+    }
+    let at = position + rot.transform_point3(glam::Vec3::new(c.pos[0], c.pos[1], c.pos[2])).as_dvec3();
+    let d = rot.inverse().transform_vector3((at - eye).as_vec3());
+    let Some(d) = d.try_normalize() else { return c.clone() };
+    let (y, p) = ((c.yaw + off[0]).to_radians(), (c.pitch + off[1]).to_radians());
+    let m = glam::Vec3::new(p.cos() * y.sin(), p.cos() * y.cos(), p.sin());
+    let r = d - m * (2.0 * d.dot(m));
+    omsi_vehicle::Camera { yaw: r.x.atan2(r.y).to_degrees(), pitch: r.z.clamp(-1.0, 1.0).asin().to_degrees(), ..c.clone() }
+}
+
+/// A mirror camera as the player has set it: moved by a shift (bus frame, m) and with
+/// `dfov` degrees added to its field of view (a mirror that gives none draws with 50).
+pub(crate) fn adjusted(c: &omsi_vehicle::Camera, s: [f32; 3], dfov: f32) -> omsi_vehicle::Camera {
+    let fov = if dfov.abs() > 0.01 { (if c.fov > 1.0 { c.fov } else { 50.0 } + dfov).clamp(8.0, 110.0) } else { c.fov };
+    omsi_vehicle::Camera { pos: [c.pos[0] + s[0], c.pos[1] + s[1], c.pos[2] + s[2]], fov, ..c.clone() }
+}
 
 /// Where the driver's eye is (for a mirror drawn with no view to aim it by).
 pub(crate) fn driver_eye(p: &Player) -> DVec3 {
@@ -185,13 +329,7 @@ pub(crate) fn driver_eye(p: &Player) -> DVec3 {
     }
     let def = &p.vehicle.ty.def;
     match def.cameras_driver.get(p.driver_camera_slot()) {
-        Some(c) => {
-            p.vehicle.camera_world(c).0
-                + p.vehicle
-                    .body_rotation()
-                    .transform_vector3(p.head_offset() + p.seat)
-                    .as_dvec3()
-        }
+        Some(c) => p.vehicle.camera_world(c).0 + p.vehicle.body_rotation().transform_vector3(p.head_offset() + p.seat).as_dvec3(),
         None => p.vehicle.position + DVec3::Z * 2.0,
     }
 }
@@ -209,18 +347,9 @@ pub(crate) enum MirrorPick<'a> {
     Only(&'a [usize]),
 }
 
-/// What one redraw chose and drew. The redraw budget counts the mirrors in the picture; a
-/// mirror showing others takes their pictures with it, and all of those cost a draw (#4341).
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct MirrorDraw {
-    /// Mirrors in the picture, the ones the refresh rate is shared between.
-    pub(crate) seen: usize,
-    /// Mirror pictures actually retaken by this call.
-    pub(crate) drawn: usize,
-}
-
 /// Draw the views of the vehicle's `[add_camera_reflexion]` cameras into its mirror textures,
-/// those `pick` takes; the mirrors in the picture and the pictures actually redrawn.
+/// those `pick` takes; the number of mirrors it chose among (those in the picture, or the
+/// list `Only` gives).
 pub(crate) fn render_mirrors(
     renderer: &mut Renderer,
     scene: &mut Scene,
@@ -229,32 +358,18 @@ pub(crate) fn render_mirrors(
     lighting: &omsi_render::Lighting,
     pick: MirrorPick,
     view: Option<(Camera, f32)>,
-    on_screen: &[usize],
-) -> MirrorDraw {
+) -> usize {
     // (aimed from the eye of the view being drawn, as Omsi.exe aims them - from the
     // driver's without one)
-    let eye = view
-        .as_ref()
-        .map(|v| v.0.position)
-        .unwrap_or_else(|| driver_eye(p));
+    let eye = view.as_ref().map(|v| v.0.position).unwrap_or_else(|| driver_eye(p));
     // the leading vehicle's cameras, then its rear sections' (openOMSI: numbered on from the
     // last of the one in front, so a screen in the cab can show a camera on a rear door),
     // each aimed and placed in its own body
     let v = &p.vehicle;
     let mut cams: Vec<(omsi_vehicle::Camera, (DVec3, f32, f32, f32))> = Vec::new();
     let aim = |i: usize, c: &omsi_vehicle::Camera, position: DVec3, rot: glam::Mat4| {
-        let c = adjusted(
-            c,
-            p.mirror_shifts.get(i).copied().unwrap_or([0.0; 3]),
-            p.mirror_fovs.get(i).copied().unwrap_or(0.0),
-        );
-        mirror_view_in(
-            position,
-            rot,
-            &c,
-            eye,
-            p.mirror_offsets.get(i).copied().unwrap_or([0.0; 2]),
-        )
+        let c = adjusted(c, p.mirror_shifts.get(i).copied().unwrap_or([0.0; 3]), p.mirror_fovs.get(i).copied().unwrap_or(0.0));
+        mirror_view_in(position, rot, &c, eye, p.mirror_offsets.get(i).copied().unwrap_or([0.0; 2]))
     };
     for c in &v.ty.def.cameras_reflexion {
         let c = aim(cams.len(), c, v.position, v.body_rotation());
@@ -269,7 +384,7 @@ pub(crate) fn render_mirrors(
         }
     }
     if cams.is_empty() {
-        return MirrorDraw::default();
+        return 0;
     }
     let textures = world.mirror_textures.lock().clone();
     // small images: skip objects that would be tiny anyway (the original's
@@ -279,22 +394,15 @@ pub(crate) fn render_mirrors(
     // beyond what a mirror shows (the far distance below)
     let px = world.settings.mirror_size().max(64) as f32;
     lighting.min_obj_size = lighting.min_obj_size.max((12.0 / px).clamp(0.03, 0.09));
-    // (no shadow pass of their own: the window's shadow maps are looked up, see
-    // `Renderer::plan_shadow_cache`; the mirrors drawn as the Enhanced picture is show them)
-    lighting.shadows = (renderer.options.mirror_shadows
-        || (lighting.enhanced && renderer.options.mirror_enhanced))
-        && lighting.shadows;
-    // Enhanced graphics draw the mirrors with the plain shading unless they are asked to show the
-    // picture's (see Renderer::render_inner), whose light is OMSI's: a night that stays a blue dusk. The window's enhanced night is
+    lighting.shadows = false;
+    // Enhanced graphics draw the mirrors with the plain shading (see Renderer::render_inner),
+    // whose light is OMSI's: a night that stays a blue dusk. The window's enhanced night is
     // far darker, and the mirrors showed the street by daylight beside it. The plain light
     // is taken down with the night (the lamps keep theirs) to the enhanced picture's level.
     // (By the sun's darkness, Envir_Brightness's ramp from +6 to -6 degrees: `night` is
     // whole at sunset already, from +10 degrees on, and rain raises it by day, and the
     // mirrors were a fifth of the window's light through the whole dusk, #432.)
-    if lighting.enhanced
-        && !omsi_cfg::flags::OMSI_MIRROR_ENHANCED.is_set()
-        && !renderer.options.mirror_enhanced
-    {
+    if lighting.enhanced && !omsi_cfg::flags::OMSI_MIRROR_ENHANCED.is_set() && !renderer.options.mirror_enhanced {
         let alt = lighting.sun_dir.z.clamp(-1.0, 1.0).asin().to_degrees();
         let dark = 1.0 - ((alt + 6.0) / 12.0).clamp(0.0, 1.0);
         let k = 1.0 - MIRROR_NIGHT_DIM * dark;
@@ -311,117 +419,69 @@ pub(crate) fn render_mirrors(
     }
     // the mirrors in the picture (all of them without a view); none in it, none redrawn (a
     // static camera's screen is somewhere else than the camera: it always takes its turn)
-    let glass = world.mirror_glass.lock().clone();
-    let (v_pos, v_rot) = (v.position, v.body_rotation());
-    // each mirror's camera as it is drawn, and the place its glass is tested at
-    let radius = |i: usize| cams[i].0.extra.unwrap_or(0.0).max(MIRROR_MIN_RADIUS);
-    let views: Vec<Camera> = cams
-        .iter()
-        .map(|(c, at)| mirror_camera(*at, c, renderer))
-        .collect();
-    let places: Vec<DVec3> = (0..cams.len())
-        .map(|i| {
-            glass
-                .get(i)
-                .copied()
-                .flatten()
-                .map(|g| v_pos + v_rot.transform_vector3(g.centre).as_dvec3())
-                .unwrap_or(views[i].position)
-        })
-        .collect();
-    let in_view = |i: usize, view: &(Camera, f32)| {
-        mirror_in_view(views[i].position, radius(i), view)
-            || mirror_in_view(places[i], MIRROR_MIN_RADIUS, view)
-    };
     let seen: Vec<usize> = match pick {
         MirrorPick::Only(set) => (0..cams.len()).filter(|i| set.contains(i)).collect(),
         MirrorPick::All(skip) | MirrorPick::Turn(_, skip) => (0..cams.len())
             .filter(|i| !skip.contains(i))
-            .filter(|&i| {
-                cams[i].0.fixed
-                    || on_screen.contains(&i)
-                    || view.as_ref().map(|v| in_view(i, v)).unwrap_or(true)
-            })
+            .filter(|&i| cams[i].0.fixed || view.as_ref().map(|v| mirror_in_view(cams[i].1 .0, cams[i].0.extra.unwrap_or(0.0).max(MIRROR_MIN_RADIUS), v)).unwrap_or(true))
             .collect(),
     };
     if seen.is_empty() {
-        return MirrorDraw::default();
+        return 0;
     }
-    // A mirror the picture of another holds is drawn too, and before it: the interior mirror
-    // over the doors reflects the door mirrors, and looking into it left them standing still
-    // until the driver stood up and looked at them - their pictures were taken for unseen
-    // while the main view did not hold them, and a picture drawn before theirs showed the
-    // frame before (#3043). The panels drawn every frame (`Only`) are the screen's own: they
-    // bring nothing in.
-    let plan = match pick {
-        MirrorPick::Only(_) => seen.clone(),
-        MirrorPick::All(skip) | MirrorPick::Turn(_, skip) => {
-            mirror_draw_plan(&seen, skip, cams.len(), |j, i| {
-                in_view(i, &(views[j], MIRROR_ASPECT))
-            })
+    let turn = match pick {
+        MirrorPick::Turn(k, _) => Some(seen[k % seen.len()]),
+        _ => None,
+    };
+    for (i, (c, at)) in cams.iter().enumerate() {
+        if !seen.contains(&i) || turn.is_some_and(|k| k != i) {
+            continue;
         }
-    };
-    // A turn that takes a mirror showing others takes them with it: their pictures are drawn
-    // first, so that the mirror shows the doors as they are now and not a turn before (#3043).
-    // Only a mirror in the picture takes a turn: one drawn for another is not drawn twice per
-    // cycle while the mirror that shows it waits (#4341).
-    let draw: Vec<usize> = match pick {
-        MirrorPick::Turn(k, _) => mirror_turn_plan(&seen, &plan, k, |p, i| {
-            in_view(i, &(views[p], MIRROR_ASPECT))
-        }),
-        _ => plan.clone(),
-    };
-    let mut drawn = 0;
-    for &i in &draw {
-        let (c, at) = &cams[i];
         let Some(Some(tex)) = textures.get(i) else {
             continue;
         };
+        let (eye, yaw, pitch, roll) = *at;
+        let pitch = pitch.clamp(-89.0, 89.0);
         if omsi_cfg::flags::OMSI_DEBUG_MIRRORS.is_set() {
-            let (eye, yaw, pitch, roll) = *at;
-            log::info!(
-                "mirror {i}: eye {:.2},{:.2},{:.2} yaw {yaw:.1} pitch {:.1} roll {roll:.2} fov {:.0} ({} of {} drawn of {} in view)",
-                eye.x,
-                eye.y,
-                eye.z,
-                pitch.clamp(-89.0, 89.0),
-                c.fov,
-                draw.len(),
-                seen.len(),
-                cams.len()
-            );
+            log::info!("mirror {i}: eye {:.2},{:.2},{:.2} yaw {yaw:.1} pitch {pitch:.1} roll {roll:.2} fov {:.0} ({} of {} in view)", eye.x, eye.y, eye.z, c.fov, seen.len(), cams.len());
         }
-        renderer.render_to_texture(scene, *tex, &views[i], &lighting, MIRROR_ASPECT);
-        drawn += 1;
+        let cam = Camera {
+            position: eye,
+            yaw,
+            pitch,
+            roll,
+            fov_deg: if c.fov > 1.0 { c.fov } else { 50.0 },
+            // (Omsi.exe's reflection pass, 0x6f68a8: near 0.1 m, far 100 km. Ours cut at
+            // 0.3 m and 450 m: what is close to an inside mirror's camera - a handrail, the
+            // driver's head - vanished, and the street behind ended at the next junction.
+            // The far end is the objects' own reach here, as in the main view.)
+            near: 0.1,
+            far: if renderer.options.max_obj_dist > 0.0 { renderer.options.max_obj_dist.clamp(450.0, 6000.0) } else { 3000.0 },
+        };
+        renderer.render_to_texture(scene, *tex, &cam, &lighting, MIRROR_ASPECT);
     }
-    MirrorDraw {
-        seen: seen.len(),
-        drawn,
-    }
+    seen.len()
 }
 
-/// A mirror's camera as it is drawn: the reflection camera's eye and aim (`mirror_view_in`),
-/// the file's field of view, and the clipping of Omsi.exe's reflection pass (0x6f68a8: near
-/// 0.1 m, far 100 km). Ours cut at 0.3 m and 450 m: what is close to an inside mirror's
-/// camera - a handrail, the driver's head - vanished, and the street behind ended at the next
-/// junction. The far end is the objects' own reach here, as in the main view.
-fn mirror_camera(
-    at: (DVec3, f32, f32, f32),
-    c: &omsi_vehicle::Camera,
-    renderer: &Renderer,
-) -> Camera {
-    let (eye, yaw, pitch, roll) = at;
-    Camera {
-        position: eye,
-        yaw,
-        pitch: pitch.clamp(-89.0, 89.0),
-        roll,
-        fov_deg: if c.fov > 1.0 { c.fov } else { 50.0 },
-        near: 0.1,
-        far: if renderer.options.max_obj_dist > 0.0 {
-            renderer.options.max_obj_dist.clamp(450.0, 6000.0)
-        } else {
-            3000.0
-        },
+#[cfg(test)]
+mod tests {
+    use glam::{DVec3, Mat4};
+
+    /// A mirror's camera looks along the eye's ray reflected in its face; a static one looks
+    /// where it is pointed, wherever the eye is, turned by the player's offset.
+    #[test]
+    fn a_static_camera_does_not_follow_the_eye() {
+        let mirror = omsi_vehicle::Camera { pos: [1.2, 5.0, 2.0], fov: 30.0, yaw: 180.0, ..Default::default() };
+        let cctv = omsi_vehicle::Camera { fixed: true, yaw: 90.0, pitch: -40.0, ..mirror.clone() };
+        let views = |c: &omsi_vehicle::Camera| {
+            [DVec3::new(0.0, 4.0, 2.0), DVec3::new(-0.5, 3.0, 2.2)]
+                .map(|eye| super::mirror_view_in(DVec3::ZERO, Mat4::IDENTITY, c, eye, [0.0; 2]))
+                .map(|c| (c.yaw, c.pitch))
+        };
+        let [a, b] = views(&mirror);
+        assert!((a.0 - b.0).abs() > 1.0, "{a:?} {b:?}");
+        assert_eq!(views(&cctv), [(90.0, -40.0); 2]);
+        let turned = super::mirror_view_in(DVec3::ZERO, Mat4::IDENTITY, &cctv, DVec3::ZERO, [5.0, -60.0]);
+        assert_eq!((turned.yaw, turned.pitch), (95.0, -89.0));
     }
 }

@@ -14,8 +14,8 @@
 
 use super::*;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use winit::platform::android::EventLoopBuilderExtAndroid;
 use winit::platform::android::activity::AndroidApp;
+use winit::platform::android::EventLoopBuilderExtAndroid;
 
 /// Whether the first drive of this run was already started (see `Shell::switch`).
 static SAFER_TRIED: AtomicBool = AtomicBool::new(false);
@@ -23,8 +23,7 @@ static SAFER_TRIED: AtomicBool = AtomicBool::new(false);
 /// Where the app keeps what a person puts on the phone for it.
 pub const SHARED: &str = "/storage/emulated/0/openOMSI";
 
-#[unsafe(no_mangle)]
-#[rustfmt::skip]
+#[no_mangle]
 fn android_main(app: AndroidApp) {
     crate::view_sync::install_sim_decoder();
     crate::startup::install_scene_settings();
@@ -39,10 +38,8 @@ fn android_main(app: AndroidApp) {
             log::warn!("caught by the renderer: {info}");
             return;
         }
-        let backtrace = std::backtrace::Backtrace::force_capture();
-        let text = format!("the game stopped on an error (build {BUILD}): {info}\n{backtrace}");
+        let text = format!("the game stopped on an error (build {BUILD}): {info}\n{}", std::backtrace::Backtrace::force_capture());
         log::error!("{text}");
-        omsi_platform::diagnostics::panicked(omsi_platform::diagnostics::panic_report(info, &backtrace));
         for f in &crash_files {
             let _ = std::fs::write(f, &text);
         }
@@ -60,7 +57,7 @@ fn android_main(app: AndroidApp) {
     omsi_platform::android::install(omsi_platform::android::Hooks { install_apk, install_status, open_url });
     // the app's own folder is the home of settings.cfg, launcher.json, the profiles
     if let Some(home) = app.internal_data_path() {
-        unsafe { std::env::set_var("HOME", &home) };
+        std::env::set_var("HOME", &home);
         // Adreno 6xx-8xx Vulkan drivers corrupt the shader cache Android keeps in the app's
         // `code_cache`, and then hand back broken pipelines without an error: a black game
         // and grey previews (#1310). After a run on such a chip the cache is thrown away and
@@ -83,7 +80,7 @@ fn android_main(app: AndroidApp) {
         log::warn!("{SHARED} cannot be written (no access to the storage yet): the content folder is the app's own");
         app.external_data_path().unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()))
     };
-    unsafe { std::env::set_var("OMSI_CONTENT", &content) };
+    std::env::set_var("OMSI_CONTENT", &content);
     let _ = std::fs::write(content.join("README.txt"), README);
     // (beside the start, not before it: a folder read and a file written for each of the
     // content folder's folders, on a slow card storage while the screen stayed empty)
@@ -99,7 +96,7 @@ fn android_main(app: AndroidApp) {
                 let k = k.trim();
                 if k.starts_with("OMSI_") && !k.contains(char::is_whitespace) {
                     log::info!("env.txt: {k}");
-                    unsafe { std::env::set_var(k, v.trim()) };
+                    std::env::set_var(k, v.trim());
                 }
             }
         }
@@ -109,7 +106,6 @@ fn android_main(app: AndroidApp) {
     let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1) % 1_000_000_000;
     omsi_script::set_session_seed(seed);
 
-    let _ = APP.set(app.clone());
     let event_loop = match EventLoop::builder().with_android_app(app).build() {
         Ok(e) => e,
         Err(e) => {
@@ -182,7 +178,6 @@ fn started_ok() {
 /// `game-prev.log`: when that run closed in the middle of a drive (a crash in the graphics
 /// driver takes the process without a word), the launcher shows its end
 /// ([`previous_run_crash`]).
-#[rustfmt::skip]
 fn init_log() {
     let dir = omsi_launcher_lib::data_dir();
     let (now, prev) = (dir.join("game.log"), dir.join("game-prev.log"));
@@ -202,7 +197,6 @@ struct TeeLogger {
     file: std::sync::Mutex<Option<std::fs::File>>,
 }
 
-#[rustfmt::skip]
 impl log::Log for TeeLogger {
     fn enabled(&self, m: &log::Metadata) -> bool {
         m.level() <= log::Level::Info
@@ -212,15 +206,13 @@ impl log::Log for TeeLogger {
         if !self.enabled(r.metadata()) {
             return;
         }
-        crate::logmask::with_record(r, |r| {
-            self.system.log(r);
-            use std::io::Write;
-            let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-            if let Some(f) = self.file.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                // (the desktop's env_logger layout: the launcher's `crash_of` reads it)
-                let _ = writeln!(f, "[{secs:.3} {:<5} {}] {}", r.level(), r.target(), r.args());
-            }
-        });
+        self.system.log(r);
+        use std::io::Write;
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+        if let Some(f) = self.file.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            // (the desktop's env_logger layout: the launcher's `crash_of` reads it)
+            let _ = writeln!(f, "[{secs:.3} {:<5} {}] {}", r.level(), r.target(), r.args());
+        }
     }
 
     fn flush(&self) {
@@ -232,9 +224,8 @@ impl log::Log for TeeLogger {
 }
 
 /// A system property (`ro.product.model` ...), for the log's first lines.
-#[rustfmt::skip]
 fn prop(name: &str) -> String {
-    unsafe extern "C" {
+    extern "C" {
         fn __system_property_get(name: *const std::ffi::c_char, value: *mut std::ffi::c_char) -> i32;
     }
     let (Ok(n), mut buf) = (std::ffi::CString::new(name), [0 as std::ffi::c_char; 92]) else { return String::new() };
@@ -248,7 +239,6 @@ fn prop(name: &str) -> String {
 /// When the app's previous run closed while a drive was going (a game started from the
 /// launcher, and neither "game ends" nor "session ended" after it): what it said last and
 /// the end of its log, for the launcher's crash dialog.
-#[rustfmt::skip]
 pub(crate) fn previous_run_crash() -> Option<(String, String)> {
     let p = omsi_launcher_lib::data_dir().join("game-prev.log");
     let text = std::fs::read_to_string(&p).ok()?;
@@ -279,7 +269,6 @@ pub(crate) fn previous_run_crash() -> Option<(String, String)> {
 /// every folder of the content folder gets one except `Screenshots` (those are pictures to
 /// find), and so does the OMSI installation when it lies somewhere else. Nothing of the
 /// content is moved or changed.
-#[rustfmt::skip]
 fn hide_from_gallery(content: &Path) {
     let mut dirs: Vec<PathBuf> = std::fs::read_dir(content)
         .into_iter()
@@ -341,7 +330,6 @@ struct Shell {
     prepared: bool,
 }
 
-#[rustfmt::skip]
 impl Shell {
     /// The installation and the content roots, as a bare start finds them.
     fn prepare_once(&mut self) {
@@ -371,7 +359,6 @@ impl Shell {
             drop(game);
             lan_mods::clean_up();
             log::info!("session ended: back to the launcher");
-            crate::android_launcher::preview_rests(false);
             // (the launcher page over the window again)
             crate::android_launcher::session_ended();
             self.spare = window;
@@ -384,7 +371,7 @@ impl Shell {
         if !SAFER_TRIED.swap(true, Ordering::Relaxed) && previous_run_crash().is_some() {
             let prev = std::fs::read_to_string(omsi_launcher_lib::data_dir().join("game-prev.log")).unwrap_or_default();
             let vulkan = prev.lines().any(|l| l.contains("renderer: ") && l.contains("(Vulkan)")) || prev.lines().any(|l| l.contains("graphics: ") && l.to_ascii_uppercase().contains("VULKAN"));
-            unsafe { std::env::set_var("OMSI_SAFE_GPU", "1") };
+            std::env::set_var("OMSI_SAFE_GPU", "1");
             // It went down while the graphics driver compiled the shaders (the last it said
             // was a stage of that): the phone's Vulkan driver cannot take them, and will not
             // next time either (the Maleoon and several Mali drivers after the cloud noise,
@@ -402,7 +389,7 @@ impl Shell {
                 }
             }
             if vulkan && omsi_cfg::flags::OMSI_BACKEND.live_os().is_none() {
-                unsafe { std::env::set_var("OMSI_BACKEND", "gl") };
+                std::env::set_var("OMSI_BACKEND", "gl");
             }
             log::warn!("the last run closed in the middle of a drive: this one starts with safer graphics{}", if vulkan { " on OpenGL" } else { "" });
         }
@@ -415,19 +402,15 @@ impl Shell {
                 return;
             }
         };
-        // (before the map is read, which takes the most memory of the whole start)
-        crate::android_launcher::preview_rests(true);
         let game = prepare(args, false).and_then(|p| match p {
             Some((args, server)) => make_app(args, server),
             None => Ok(None),
         });
         let mut app = match game {
             Ok(Some(app)) => app,
-            no_game => {
-                if let Err(e) = no_game {
-                    log::error!("the game could not start: {e:#}");
-                }
-                crate::android_launcher::preview_rests(false);
+            Ok(None) => return,
+            Err(e) => {
+                log::error!("the game could not start: {e:#}");
                 return;
             }
         };
@@ -437,7 +420,6 @@ impl Shell {
     }
 }
 
-#[rustfmt::skip]
 impl ApplicationHandler for Shell {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         log::info!("app in front");
@@ -509,27 +491,12 @@ static TILT_ON: AtomicBool = AtomicBool::new(false);
 /// The latest turn (-1 .. 1) as f32 bits, and whether the sensor gave one yet.
 static TILT: AtomicU32 = AtomicU32::new(0);
 static TILT_SEEN: AtomicBool = AtomicBool::new(false);
-#[rustfmt::skip]
 static TILT_THREAD: std::sync::Once = std::sync::Once::new();
 
-#[rustfmt::skip]
 pub(crate) fn tilt() -> Option<f32> {
     (TILT_ON.load(Ordering::Relaxed) && TILT_SEEN.load(Ordering::Relaxed)).then(|| f32::from_bits(TILT.load(Ordering::Relaxed)))
 }
 
-static APP: std::sync::OnceLock<AndroidApp> = std::sync::OnceLock::new();
-
-pub(crate) fn soft_keyboard(show: bool) {
-    if let Some(app) = APP.get() {
-        if show {
-            app.show_soft_input(false);
-        } else {
-            app.hide_soft_input(false);
-        }
-    }
-}
-
-#[rustfmt::skip]
 pub(crate) fn set_tilt(on: bool) {
     TILT_ON.store(on, Ordering::Relaxed);
     if on {
@@ -540,7 +507,6 @@ pub(crate) fn set_tilt(on: bool) {
 }
 
 #[repr(C)]
-#[rustfmt::skip]
 struct SensorEvent {
     version: i32,
     sensor: i32,
@@ -553,8 +519,7 @@ struct SensorEvent {
 }
 
 #[link(name = "android")]
-#[rustfmt::skip]
-unsafe extern "C" {
+extern "C" {
     fn ASensorManager_getInstanceForPackage(package: *const std::ffi::c_char) -> *mut std::ffi::c_void;
     fn ASensorManager_getDefaultSensor(manager: *mut std::ffi::c_void, kind: i32) -> *const std::ffi::c_void;
     fn ASensorManager_createEventQueue(manager: *mut std::ffi::c_void, looper: *mut std::ffi::c_void, ident: i32, callback: *const std::ffi::c_void, data: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
@@ -568,7 +533,6 @@ unsafe extern "C" {
 
 /// Reads the accelerometer while tilt steering is on (a looper of its own, so the
 /// activity's does not see the sensor's events).
-#[rustfmt::skip]
 fn tilt_thread() {
     const ACCELEROMETER: i32 = 1;
     // SAFETY: the NDK's sensor API used as documented, all on this one thread; the queue and
@@ -636,7 +600,6 @@ fn tilt_thread() {
 
 /// Call a `void name(int)` method of the activity (OmsiActivity.java).
 /// The NativeActivity (`OmsiActivity`) instance, set in `android_main`.
-#[rustfmt::skip]
 static ACTIVITY: std::sync::atomic::AtomicPtr<std::ffi::c_void> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
 
 /// The activity as a JNI object (the context ndk_context gives when it was not set).
@@ -649,7 +612,6 @@ fn activity_ptr() -> *mut std::ffi::c_void {
     }
 }
 
-#[rustfmt::skip]
 fn call_activity_int(name: &str, arg: i32) -> Option<()> {
     let ctx = ndk_context::android_context();
     // SAFETY: the VM ndk_context was given and the activity android-activity holds live as
@@ -666,36 +628,6 @@ fn call_activity_int(name: &str, arg: i32) -> Option<()> {
     Some(())
 }
 
-/// What the camera cut-out covers of the window's edges, in pixels (left, top, right,
-/// bottom), as `OmsiActivity.safeInsets` packs them. The window is drawn under the cut-out
-/// (the short edges'), so the controls and the menus are laid out beside it: with nothing
-/// said here a landscape phone's punch hole sat over the left-hand buttons. Asked of Java
-/// at most twice a second (the layout asks every frame).
-#[rustfmt::skip]
-pub(crate) fn safe_insets() -> (f32, f32, f32, f32) {
-    use std::sync::Mutex;
-    use std::time::{Duration, Instant};
-    static LAST: Mutex<Option<(Instant, u64)>> = Mutex::new(None);
-    let now = Instant::now();
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    let packed = match *last {
-        Some((at, v)) if now.duration_since(at) < Duration::from_millis(500) => v,
-        _ => {
-            let v = with_activity(|env, activity| env.call_method(activity, "safeInsets", "()J", &[])?.j()).unwrap_or(0) as u64;
-            *last = Some((now, v));
-            v
-        }
-    };
-    crate::platform::unpack_insets(packed)
-}
-
-/// Ask for the microphone (voice chat) if it is not allowed yet.
-#[rustfmt::skip]
-pub(crate) fn request_microphone() {
-    let _ = with_activity(|env, activity| env.call_method(activity, "requestMicrophone", "()V", &[]).map(|_| ()));
-}
-
-#[rustfmt::skip]
 pub(crate) fn vibrate(ms: u32) {
     static OFF: AtomicBool = AtomicBool::new(false);
     if OFF.load(Ordering::Relaxed) {
@@ -708,7 +640,6 @@ pub(crate) fn vibrate(ms: u32) {
 
 /// Run `f` with the Java environment and the activity (None when Java is out of reach or
 /// the call threw).
-#[rustfmt::skip]
 fn with_activity<R>(f: impl FnOnce(&mut jni::JNIEnv, &jni::objects::JObject) -> jni::errors::Result<R>) -> Option<R> {
     let ctx = ndk_context::android_context();
     // SAFETY: as in `call_activity_int`
@@ -727,17 +658,9 @@ fn with_activity<R>(f: impl FnOnce(&mut jni::JNIEnv, &jni::objects::JObject) -> 
 
 /// Hand the downloaded APK to the system's package installer (`OmsiActivity.installApk`):
 /// the system asks the player, `install_status` tells what they answered.
-#[rustfmt::skip]
 pub(crate) fn install_apk(path: &std::path::Path) -> anyhow::Result<()> {
     let p = path.to_string_lossy().to_string();
-    // the card the updated app puts up to be opened again (`OmsiActivity.Updated`), in the
-    // launcher's language: the new app writes it before any of its code has run
-    const NOTICE: &str = "Updated to openOMSI {version}";
-    let code = omsi_launcher_lib::get_settings().ok().and_then(|v| v["language"].as_str().map(str::to_string)).unwrap_or_default();
-    let notice = crate::_rust_i18n_try_translate(omsi_launcher_lib::language_iso(&code), NOTICE).map(|t| t.into_owned()).unwrap_or_else(|| NOTICE.to_string());
     with_activity(|env, activity| {
-        let n = env.new_string(&notice)?;
-        env.call_method(activity, "updateNotice", "(Ljava/lang/String;)V", &[(&n).into()])?;
         let s = env.new_string(&p)?;
         env.call_method(activity, "installApk", "(Ljava/lang/String;)V", &[(&s).into()])?;
         Ok(())
@@ -748,7 +671,6 @@ pub(crate) fn install_apk(path: &std::path::Path) -> anyhow::Result<()> {
 /// The package installer's answer so far: 0 nothing yet, 1 asking the player, 2 installed,
 /// 3 cancelled, 4 failed (with the system's message), 5 waiting for "Install unknown apps",
 /// 6 that permission refused.
-#[rustfmt::skip]
 pub(crate) fn install_status() -> Option<(i32, String)> {
     with_activity(|env, activity| {
         let code = env.call_method(activity, "getInstallStatus", "()I", &[])?.i()?;
@@ -766,36 +688,6 @@ pub(crate) fn open_url(url: &str) {
         env.call_method(activity, "openUrl", "(Ljava/lang/String;)V", &[(&s).into()])?;
         Ok(())
     });
-}
-
-/// Put `text` on the phone's clipboard (`ClipboardManager.setPrimaryClip` with a plain text
-/// `ClipData`); false when the system's clipboard could not be reached. Without it "Copy
-/// server code" put nothing there and the code could not be pasted anywhere (#3769).
-#[rustfmt::skip]
-pub(crate) fn set_clipboard(text: &str) -> bool {
-    let t = text.to_string();
-    with_activity(|env, activity| {
-        let service = env.new_string("clipboard")?;
-        let manager = env
-            .call_method(activity, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;", &[(&service).into()])?
-            .l()?;
-        if manager.is_null() {
-            return Err(jni::errors::Error::NullPtr("ClipboardManager"));
-        }
-        let label = env.new_string("openOMSI")?;
-        let s = env.new_string(&t)?;
-        let clip = env
-            .call_static_method(
-                "android/content/ClipData",
-                "newPlainText",
-                "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/ClipData;",
-                &[(&label).into(), (&s).into()],
-            )?
-            .l()?;
-        env.call_method(&manager, "setPrimaryClip", "(Landroid/content/ClipData;)V", &[(&clip).into()])?;
-        Ok(())
-    })
-    .is_some()
 }
 
 /// The media scanner told of a picture at once (`MediaScannerConnection.scanFile`): the

@@ -14,8 +14,8 @@
 //! shows as "openOMSI" (on the device, and from a Mac's Finder over a cable).
 
 use super::*;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use winit::event_loop::EventLoopProxy;
 use winit::platform::ios::{ValidOrientations, WindowAttributesExtIOS};
 
@@ -37,18 +37,17 @@ pub(crate) fn wake() {
 }
 
 /// The Swift app's `main`: never returns (UIKit's run loop runs the app from here on).
-#[unsafe(no_mangle)]
-#[rustfmt::skip]
+#[no_mangle]
 pub extern "C" fn openomsi_ios_main() {
     // HOME is the app's container on iOS: its root may not be written, its Library may
     let container = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
-    unsafe { std::env::set_var("OPENOMSI_CONTAINER", &container) };
+    std::env::set_var("OPENOMSI_CONTAINER", &container);
     let home = container.join("Library/Application Support/openOMSI");
     let _ = std::fs::create_dir_all(&home);
-    unsafe { std::env::set_var("HOME", &home) };
+    std::env::set_var("HOME", &home);
     let content = documents();
     let _ = std::fs::create_dir_all(&content);
-    unsafe { std::env::set_var("OMSI_CONTENT", &content) };
+    std::env::set_var("OMSI_CONTENT", &content);
     let crash_files = vec![content.join("crash.log"), home.join("crash.log")];
     std::panic::set_hook(Box::new(move |info| {
         // (one the renderer catches - a graphics interface it cannot open - is no end of
@@ -57,10 +56,8 @@ pub extern "C" fn openomsi_ios_main() {
             log::warn!("caught by the renderer: {info}");
             return;
         }
-        let backtrace = std::backtrace::Backtrace::force_capture();
-        let text = format!("the game stopped on an error (build {BUILD}): {info}\n{backtrace}");
+        let text = format!("the game stopped on an error (build {BUILD}): {info}\n{}", std::backtrace::Backtrace::force_capture());
         log::error!("{text}");
-        omsi_platform::diagnostics::panicked(omsi_platform::diagnostics::panic_report(info, &backtrace));
         for f in &crash_files {
             let _ = std::fs::write(f, &text);
         }
@@ -77,7 +74,7 @@ pub extern "C" fn openomsi_ios_main() {
                 let k = k.trim();
                 if k.starts_with("OMSI_") && !k.contains(char::is_whitespace) {
                     log::info!("env.txt: {k}");
-                    unsafe { std::env::set_var(k, v.trim()) };
+                    std::env::set_var(k, v.trim());
                 }
             }
         }
@@ -105,7 +102,7 @@ pub extern "C" fn openomsi_ios_main() {
 }
 
 /// The Swift app's scene is connected: windows can be shown on it.
-#[unsafe(no_mangle)]
+#[no_mangle]
 pub extern "C" fn openomsi_ios_scene_ready() {
     SCENE_READY.store(true, Ordering::Relaxed);
     wake();
@@ -116,7 +113,6 @@ pub extern "C" fn openomsi_ios_scene_ready() {
 /// The log to the console (Xcode's, the Mac's Console app) and to `game.log` in the app's
 /// data folder; the previous run's is kept as `game-prev.log` for the launcher's crash
 /// report (`previous_run_crash`), as on Android.
-#[rustfmt::skip]
 fn init_log() {
     let dir = omsi_launcher_lib::data_dir();
     let (now, prev) = (dir.join("game.log"), dir.join("game-prev.log"));
@@ -128,12 +124,10 @@ fn init_log() {
     }
 }
 
-#[rustfmt::skip]
 struct TeeLogger {
     file: Mutex<Option<std::fs::File>>,
 }
 
-#[rustfmt::skip]
 impl log::Log for TeeLogger {
     fn enabled(&self, m: &log::Metadata) -> bool {
         m.level() <= log::Level::Info && !m.target().starts_with("wgpu_hal") && !m.target().starts_with("naga")
@@ -143,16 +137,14 @@ impl log::Log for TeeLogger {
         if !self.enabled(r.metadata()) {
             return;
         }
-        crate::logmask::with_record(r, |r| {
-            use std::io::Write;
-            let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-            // (the desktop's env_logger layout: the launcher's `crash_of` reads it)
-            let line = format!("[{secs:.3} {:<5} {}] {}", r.level(), r.target(), r.args());
-            eprintln!("{line}");
-            if let Some(f) = self.file.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                let _ = writeln!(f, "{line}");
-            }
-        });
+        use std::io::Write;
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+        // (the desktop's env_logger layout: the launcher's `crash_of` reads it)
+        let line = format!("[{secs:.3} {:<5} {}] {}", r.level(), r.target(), r.args());
+        eprintln!("{line}");
+        if let Some(f) = self.file.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            let _ = writeln!(f, "{line}");
+        }
     }
 
     fn flush(&self) {
@@ -165,7 +157,6 @@ impl log::Log for TeeLogger {
 
 /// When the app's previous run closed while a drive was going: what it said last and the
 /// end of its log, for the launcher's crash dialog (see `android::previous_run_crash`).
-#[rustfmt::skip]
 pub(crate) fn previous_run_crash() -> Option<(String, String)> {
     let p = omsi_launcher_lib::data_dir().join("game-prev.log");
     let text = std::fs::read_to_string(&p).ok()?;
@@ -206,7 +197,6 @@ struct Shell {
 }
 
 /// A window for the game, put on the Swift app's scene in front of the Swift launcher.
-#[rustfmt::skip]
 fn new_window(event_loop: &ActiveEventLoop) -> Option<Arc<Window>> {
     let attrs = Window::default_attributes()
         .with_title("openOMSI")
@@ -227,7 +217,6 @@ fn new_window(event_loop: &ActiveEventLoop) -> Option<Arc<Window>> {
     Some(window)
 }
 
-#[rustfmt::skip]
 impl Shell {
     /// After every event: a game the launcher asked for starts, a game that ended gives the
     /// screen back.
@@ -279,7 +268,7 @@ impl Shell {
             }
             Err(e) => {
                 log::error!("the game could not start: {e:#}");
-                crate::apple_bridge::game_status(&format!("{}: {e:#}", omsi_ui::tr("The game could not start")));
+                crate::apple_bridge::game_status(&format!("The game could not start: {e:#}"));
                 crate::apple_bridge::game_ended();
                 return;
             }
@@ -294,7 +283,6 @@ impl Shell {
     }
 }
 
-#[rustfmt::skip]
 impl ApplicationHandler for Shell {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         log::info!("app in front");

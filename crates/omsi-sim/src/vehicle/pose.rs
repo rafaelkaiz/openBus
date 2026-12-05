@@ -1,17 +1,11 @@
 //! The body's and the meshes' transforms in the world, the cameras, and the skinned vertices.
 
 use super::*;
-use glam::{Affine3A, Mat3A, Vec3A};
 
 impl VehicleInstance {
     /// Rotation of the vehicle body (model frame → world, without translation).
     pub fn body_rotation(&self) -> Mat4 {
-        body_rotation(
-            self.heading,
-            self.pitch,
-            self.bank,
-            body_reversed(&self.ty.def, false),
-        )
+        body_rotation(self.heading, self.pitch, self.bank, body_reversed(&self.ty.def, false))
     }
 
     pub fn body_heading(&self) -> f64 {
@@ -30,13 +24,11 @@ impl VehicleInstance {
     /// lies at z = 0, which the springs' sag takes 10-16 cm under the road, where no depth
     /// bias brings it through.
     pub fn mesh_local_transform(&self, i: usize) -> Mat4 {
-        let xf = self
-            .mesh_transforms
-            .get(i)
-            .copied()
-            .unwrap_or(Mat4::IDENTITY);
+        let xf = self.mesh_transforms.get(i).copied().unwrap_or(Mat4::IDENTITY);
         if is_shadow_mesh(&self.ty, i) {
-            return self.body_rotation() * onto_plane(self.contact_plane()) * xf;
+            return self.body_rotation()
+                * onto_plane(self.contact_plane())
+                * xf;
         }
         self.body_rotation() * xf
     }
@@ -108,22 +100,15 @@ impl VehicleInstance {
 
 /// A camera in a body's own matrix (`rot`, at `position`): see
 /// `VehicleInstance::camera_world_full`.
-pub(super) fn camera_in_body(
-    position: DVec3,
-    rot: Mat4,
-    cam: &omsi_vehicle::Camera,
-) -> (DVec3, f32, f32, f32) {
+pub(super) fn camera_in_body(position: DVec3, rot: Mat4, cam: &omsi_vehicle::Camera) -> (DVec3, f32, f32, f32) {
     let (sy, cy) = cam.yaw.to_radians().sin_cos();
     let (sp, cp) = cam.pitch.to_radians().sin_cos();
     let f_local = Vec3::new(sy * cp, cy * cp, sp);
     let r_local = Vec3::new(cy, -sy, 0.0);
     let f = rot.transform_vector3(f_local).normalize_or(Vec3::Y);
-    let up = rot
-        .transform_vector3(r_local.cross(f_local))
-        .normalize_or(Vec3::Z);
+    let up = rot.transform_vector3(r_local.cross(f_local)).normalize_or(Vec3::Z);
     let local = Vec3::new(cam.pos[0], cam.pos[1], cam.pos[2]);
-    let eye =
-        position + rot.transform_point3(local).as_dvec3() - (f * cam.dist.max(0.0)).as_dvec3();
+    let eye = position + rot.transform_point3(local).as_dvec3() - (f * cam.dist.max(0.0)).as_dvec3();
     let yaw = f.x.atan2(f.y).to_degrees();
     let pitch = f.z.clamp(-1.0, 1.0).asin().to_degrees();
     // (the roll the renderer's `Camera::up` turns back into this up)
@@ -139,11 +124,7 @@ pub(super) fn skin_key(ty: &VehicleType, i: usize, transforms: &[Mat4]) -> Vec<M
     };
     let mut key = vec![transforms.get(i).copied().unwrap_or(Mat4::IDENTITY)];
     for b in &vm.skin {
-        if let Some(k) = ty
-            .meshes
-            .iter()
-            .position(|m| Some(m.def_index) == b.def_index)
-        {
+        if let Some(k) = ty.meshes.iter().position(|m| Some(m.def_index) == b.def_index) {
             key.push(transforms.get(k).copied().unwrap_or(Mat4::IDENTITY));
         }
     }
@@ -189,124 +170,52 @@ pub fn skin_vertices(
     i: usize,
     transforms: &[Mat4],
     rest: &[Mat4],
-    plan: &SkinPlan,
 ) -> Option<(Vec<Vec3>, Vec<Vec3>)> {
     let vm = ty.meshes.get(i)?;
     let n = vm.data.positions.len();
-    if n == 0
-        || plan.starts.len() != n + 1
+    if vm.skin.is_empty()
+        || n == 0
         || transforms.len() < ty.meshes.len()
         || rest.len() < ty.meshes.len()
     {
         return None;
     }
-    // (the renderer puts the mesh's transform on top; its modelled pose is taken off each bone once)
+    let mut sum = vec![Mat4::ZERO; n];
+    let mut total = vec![0.0f32; n];
+    for b in &vm.skin {
+        let bone = match b.def_index {
+            None => Mat4::IDENTITY,
+            Some(d) => {
+                let Some(k) = ty.meshes.iter().position(|m| m.def_index == d) else {
+                    continue;
+                };
+                transforms[k] * rest[k].inverse()
+            }
+        };
+        for &(v, w) in &b.weights {
+            let v = v as usize;
+            if v < n && w.is_finite() && w > 0.0 {
+                sum[v] += bone * w;
+                total[v] += w;
+            }
+        }
+    }
+    // (the renderer puts the mesh's transform on top: in the modelled pose, the vertices
+    // are where the file has them)
     let own_rest_inv = rest[i].inverse();
-    let bones: Vec<Affine3A> = plan
-        .bones
-        .iter()
-        .map(|k| {
-            Affine3A::from_mat4(match *k {
-                None => own_rest_inv,
-                Some(k) => own_rest_inv * transforms[k] * rest[k].inverse(),
-            })
-        })
-        .collect();
     let mut pos = Vec::with_capacity(n);
     let mut nrm = Vec::with_capacity(n);
     for v in 0..n {
         let p = vm.data.positions[v];
         let q = vm.data.normals.get(v).copied().unwrap_or(Vec3::Z);
-        let held = &plan.weights[plan.starts[v] as usize..plan.starts[v + 1] as usize];
-        if held.is_empty() {
+        if total[v] < 1e-4 {
             pos.push(p);
             nrm.push(q);
             continue;
         }
-        let (mut m, mut t) = (Mat3A::ZERO, Vec3A::ZERO);
-        for &(b, w) in held {
-            m += bones[b as usize].matrix3 * w;
-            t += bones[b as usize].translation * w;
-        }
-        pos.push(Vec3::from(m * Vec3A::from(p) + t));
-        nrm.push(Vec3::from(m * Vec3A::from(q)).normalize_or_zero());
+        let m = own_rest_inv * (sum[v] * (1.0 / total[v]));
+        pos.push(m.transform_point3(p));
+        nrm.push(m.transform_vector3(q).normalize_or_zero());
     }
     Some((pos, nrm))
-}
-
-/// A `[smoothskin]` mesh's vertex bones and weights made up to 1, and each bone's mesh (`None`: unbound).
-#[derive(Debug, Clone, Default)]
-pub struct SkinPlan {
-    bones: Vec<Option<usize>>,
-    starts: Vec<u32>,
-    weights: Vec<(u32, f32)>,
-}
-
-impl SkinPlan {
-    /// The plan of mesh `i`, None for a mesh without bones or vertices.
-    pub fn new(ty: &VehicleType, i: usize) -> Option<SkinPlan> {
-        let vm = ty.meshes.get(i)?;
-        let n = vm.data.positions.len();
-        if vm.skin.is_empty() || n == 0 {
-            return None;
-        }
-        let mut bones = Vec::new();
-        let mut held: Vec<Vec<(u32, f32)>> = vec![Vec::new(); n];
-        for b in &vm.skin {
-            let k = match b.def_index {
-                None => None,
-                Some(d) => match ty.meshes.iter().position(|m| m.def_index == d) {
-                    Some(k) => Some(k),
-                    None => continue,
-                },
-            };
-            let at = bones.len() as u32;
-            bones.push(k);
-            for &(v, w) in &b.weights {
-                if (v as usize) < n && w.is_finite() && w > 0.0 {
-                    held[v as usize].push((at, w));
-                }
-            }
-        }
-        let mut starts = Vec::with_capacity(n + 1);
-        let mut weights = Vec::new();
-        for list in held {
-            starts.push(weights.len() as u32);
-            let total: f32 = list.iter().map(|h| h.1).sum();
-            if total >= 1e-4 {
-                weights.extend(list.into_iter().map(|(b, w)| (b, w / total)));
-            }
-        }
-        starts.push(weights.len() as u32);
-        Some(SkinPlan {
-            bones,
-            starts,
-            weights,
-        })
-    }
-}
-
-/// The skin plans of a vehicle type's meshes, made as each is first needed.
-#[derive(Debug, Clone, Default)]
-pub struct SkinPlans {
-    of: usize,
-    plans: Vec<Option<SkinPlan>>,
-}
-
-impl SkinPlans {
-    /// Mesh `i`'s plan in `ty` (made again for another type).
-    pub fn get(&mut self, ty: &Arc<VehicleType>, i: usize) -> Option<&SkinPlan> {
-        let of = Arc::as_ptr(ty) as usize;
-        if self.of != of || self.plans.len() != ty.meshes.len() {
-            *self = SkinPlans {
-                of,
-                plans: vec![None; ty.meshes.len()],
-            };
-        }
-        let slot = self.plans.get_mut(i)?;
-        if slot.is_none() {
-            *slot = SkinPlan::new(ty, i);
-        }
-        slot.as_ref()
-    }
 }

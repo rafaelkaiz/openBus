@@ -4,16 +4,14 @@
 //! departure leaves when, with which vehicle, where on its route). The game's `schedule`
 //! puts the buses on the road with them.
 
-pub mod announce;
-pub mod departure;
 mod duty;
 mod ibis;
 mod route;
 mod sim;
-#[cfg(test)]
-pub(crate) mod tests;
 mod times;
 mod tours;
+#[cfg(test)]
+pub(crate) mod tests;
 
 use crate::traffic::LaneKey;
 use hashbrown::{HashMap, HashSet};
@@ -98,29 +96,6 @@ pub struct PlannedStop {
     pub dir: StopDir,
     /// The bus stops here (a depot run passes its stations).
     pub stops: bool,
-    /// Closed today - a diversion, roadworks - as a plugin said (`duty.set_closed_stops`),
-    /// with the way round it ("" when not said): the bus does not call there, and passing it
-    /// is not missing it.
-    pub closed: Option<String>,
-}
-
-impl PlannedStop {
-    /// The bus is to call here: a stop of the timetable, and not closed.
-    pub fn calls(&self) -> bool {
-        self.stops && self.closed.is_none()
-    }
-}
-
-pub fn next_calling_stop(stops: &[PlannedStop], next: usize) -> usize {
-    (next..stops.len())
-        .find(|&i| stops[i].calls())
-        .unwrap_or_else(|| {
-            if stops.iter().any(|stop| stop.calls()) {
-                stops.len()
-            } else {
-                next.min(stops.len().saturating_sub(1))
-            }
-        })
 }
 
 /// Which way a trip runs through one of its stops: the direction it arrives on and the one
@@ -262,9 +237,5 @@ pub const DAY: f64 = 86_400.0;
 pub fn hhmm(t: f64) -> String {
     // (yesterday's trips of a night tour taken after midnight are before 0:00)
     let t = if t < 0.0 { t + DAY } else { t };
-    format!(
-        "{:02}:{:02}",
-        (t / 3600.0) as i32,
-        ((t % 3600.0) / 60.0) as i32
-    )
+    format!("{:02}:{:02}", (t / 3600.0) as i32, ((t % 3600.0) / 60.0) as i32)
 }

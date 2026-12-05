@@ -13,10 +13,7 @@ pub const TOUR_ENTRY_LANES: usize = 4;
 /// route's last lane, and taken on there the trip was over at once - the bus stood at the
 /// last stop for good, and every bus behind it queued (#976).
 pub fn tour_entry(section: &[usize], lane: usize) -> Option<usize> {
-    section
-        .iter()
-        .take(TOUR_ENTRY_LANES)
-        .position(|&l| l == lane)
+    section.iter().take(TOUR_ENTRY_LANES).position(|&l| l == lane)
 }
 
 impl ScheduleSim {
@@ -36,25 +33,28 @@ impl ScheduleSim {
         self.retry_at.clear();
         self.startup.clear();
         self.later_layover.clear();
-        self.tour_hold.clear();
-        // Skip directly to the requested date, rather than rebuilding the timetable
-        // once for every intervening day (hundreds of reassignments on year jumps).
-        if day_time.is_finite() && day_time < self.day_base {
-            let days_back = ((self.day_base - day_time) / DAY).ceil() as i64;
-            self.shift_calendar_days(-days_back);
+        // (the clock set back over midnight: the day before)
+        while day_time < self.day_base {
+            self.day_base -= DAY;
+            let mut c = self.date_clock.clone();
+            if c.day_of_year > 1 {
+                c.day_of_year -= 1;
+            } else {
+                c.year -= 1;
+                c.day_of_year = crate::clock::days_in_year(c.year);
+            }
+            self.date_clock = c.clone();
+            self.set_day(&c);
         }
         self.roll_day(day_time);
         for i in 0..self.departures.len() {
-            if !self.departures[i].one_off && !self.is_player_tour(i) {
+            if !self.is_player_tour(i) {
                 self.departures[i].spawned = false;
             }
         }
         self.last_tod = day_time - self.day_base;
         self.restarted = true;
-        log::info!(
-            "timetable: the clock was set to {}: {n} timetable buses taken off, the trips under way put out again",
-            hhmm(day_time - self.day_base)
-        );
+        log::info!("timetable: the clock was set to {}: {n} timetable buses taken off, the trips under way put out again", hhmm(day_time - self.day_base));
     }
 
     /// The timetable buses on the road (by car id).
@@ -62,22 +62,9 @@ impl ScheduleSim {
         self.car_departure.keys().copied().collect()
     }
 
-    /// The car running departure `i`, while it is on the road.
-    pub fn car_of_departure(&self, i: usize) -> Option<u64> {
-        self.car_departure
-            .iter()
-            .find_map(|(&car, &d)| (d == i).then_some(car))
-    }
-
     /// Car `id` runs no departure any more.
     pub fn forget_car(&mut self, id: u64) {
         self.car_departure.remove(&id);
-        self.tour_hold.remove(&id);
-    }
-
-    /// Car `id` stands where it set down until it drives up to its next trip's first stop.
-    pub fn tour_held(&self, id: u64, day_time: f64) -> bool {
-        self.tour_hold.get(&id).is_some_and(|&t| day_time < t)
     }
 
     /// The timetable bus on the road that runs departure `k` (not one that has been let go).
@@ -86,25 +73,6 @@ impl ScheduleSim {
             .cars
             .iter()
             .position(|c| c.is_bus() && !c.gone && self.car_departure.get(&c.id) == Some(&k))
-    }
-
-    /// The line and tour timetable bus `id` drives, and the trip it is on as
-    /// `tour_trip_stops` numbers it (`None` when the tour's list has no trip leaving then).
-    pub fn tour_of_car(&self, id: u64) -> Option<(String, String, Option<usize>)> {
-        let d = &self.departures[*self.car_departure.get(&id)?];
-        let start = if d.yesterday { d.time + DAY } else { d.time };
-        let times = &self.times[d.trip][d.profile];
-        let pos = (0..self.tour_trip_count(&d.line, &d.tour)).find(|&p| {
-            self.tour_trip_stops(&d.line, &d.tour, p)
-                .first()
-                .is_some_and(|s| {
-                    times
-                        .stations
-                        .get(s.1)
-                        .is_some_and(|x| (s.3 - start - x.1).abs() < 0.5)
-                })
-        });
-        Some((d.line.clone(), d.tour.clone(), pos))
     }
 
     /// The next departure of the tour whose bus `id` is.
@@ -146,11 +114,7 @@ impl ScheduleSim {
                 .awaiting
                 .iter()
                 .copied()
-                .filter(|&j| {
-                    self.tour_prev[j]
-                        .and_then(|k| self.tour_bus(k, traffic))
-                        .is_none()
-                })
+                .filter(|&j| self.tour_prev[j].and_then(|k| self.tour_bus(k, traffic)).is_none())
                 .collect();
             for j in orphans {
                 self.awaiting.remove(&j);
@@ -159,20 +123,61 @@ impl ScheduleSim {
         }
     }
 
+    /// How many due departures are still waiting to be put on the road.
     /// Omsi.exe's station targets (0x61cb18): per bus stop, the stops the timetable's trips
     /// go on to from there, each with the termini of the trips that do. A passenger waiting
     /// at the stop wants one of these targets and boards a bus whose terminus is among its
     /// termini (0x61c33c); the names compare exactly.
+    /// Per bus stop, the destinations of the trips due there within the next
+    /// [`PAX_SPAWN_AHEAD`] (today's departures, the stations they stop at after it): what
+    /// the people turning up there now draw their destination from. Omsi.exe spawns
+    /// people for a trip up to a quarter of an hour before it is due at their stop (pionsix's
+    /// tests, #1436); the destinations of every trip of the map, whatever its hour or day,
+    /// had people waiting at 2 a.m. for the six o'clock bus and at a school's stop for hours
+    /// before its run (#1415). Which buses they then take is still the stop's line records
+    /// (`stop_targets`), from every trip.
+    pub fn due_destinations(&self, day_time: f64) -> HashMap<i64, HashSet<String>> {
+        let names = self.stop_names();
+        let name_of = |id: i64| names.get(&id).cloned().unwrap_or_else(|| id.to_string());
+        let tod = day_time - self.day_base;
+        let longest = self.times.iter().flatten().map(|t| t.duration).fold(0.0, f64::max);
+        let from = self.departures.partition_point(|d| d.time < tod - longest - 60.0);
+        let mut out: HashMap<i64, HashSet<String>> = HashMap::new();
+        for i in from..self.departures.len() {
+            let d = &self.departures[i];
+            if d.time > tod + PAX_SPAWN_AHEAD {
+                break;
+            }
+            if !self.runs(i) {
+                continue;
+            }
+            let tt = self.times_of(i);
+            let stations = trip_stations(&self.data.trips[d.trip]);
+            for (k, sid) in stations.iter().enumerate() {
+                let due = d.time + tt.stations.get(k).map(|s| s.0).unwrap_or(0.0);
+                if !(tod - 60.0..=tod + PAX_SPAWN_AHEAD).contains(&due) || !tt.stops.get(k).copied().unwrap_or(true) {
+                    continue;
+                }
+                let here = name_of(*sid);
+                let set = out.entry(*sid).or_default();
+                for (j, to) in stations.iter().enumerate().skip(k + 1) {
+                    if !tt.stops.get(j).copied().unwrap_or(true) {
+                        continue;
+                    }
+                    let to = name_of(*to);
+                    if to != here {
+                        set.insert(to);
+                    }
+                }
+            }
+        }
+        out
+    }
+
     pub fn stop_targets(&self) -> HashMap<i64, Vec<(String, HashSet<String>)>> {
         let names = self.stop_names();
         let name_of = |id: i64| names.get(&id).cloned().unwrap_or_else(|| id.to_string());
-        station_targets(
-            self.data
-                .trips
-                .iter()
-                .map(|t| (trip_stations(t), t.terminus.trim().to_string())),
-            name_of,
-        )
+        station_targets(self.data.trips.iter().map(|t| (trip_stations(t), t.terminus.trim().to_string())), name_of)
     }
 
     /// Per bus stop object, the stop objects the trips leaving it go on to, by their
@@ -203,9 +208,7 @@ impl ScheduleSim {
     pub fn stop_names(&self) -> HashMap<i64, String> {
         let mut names = HashMap::new();
         for b in &self.data.bus_stops {
-            names
-                .entry(b.object_id)
-                .or_insert_with(|| b.name.trim().to_string());
+            names.entry(b.object_id).or_insert_with(|| b.name.trim().to_string());
         }
         names
     }
@@ -236,7 +239,6 @@ impl ScheduleSim {
                 .collect();
             for &id in &gone {
                 self.car_departure.remove(&id);
-                self.tour_hold.remove(&id);
                 self.running.retain(|r| r.car != id);
             }
             return gone;
@@ -249,44 +251,15 @@ impl ScheduleSim {
     /// waiting for them, the waiting ones queued again when tiles brought lanes or their
     /// vehicle reaches loaded ones, and the running routes carried on. Returns whether the
     /// map is loading (a wide window), when a few more buses are put out at once.
-    pub fn queue_due(
-        &mut self,
-        world: &dyn TimetableWorld,
-        traffic: &mut TrafficSim,
-        day_time: f64,
-        window: f64,
-    ) -> bool {
+    pub fn queue_due(&mut self, world: &dyn TimetableWorld, traffic: &mut TrafficSim, day_time: f64, window: f64) -> bool {
         let tod = day_time - self.day_base;
-        let window = if std::mem::take(&mut self.restarted) {
-            window.max(20.0 * 60.0)
-        } else {
-            window
-        };
+        let window = if std::mem::take(&mut self.restarted) { window.max(20.0 * 60.0) } else { window };
         let loading = window > 60.0;
-        // At the start (and after the clock was set) every trip still under way is put out,
-        // however long ago it left - yesterday's night trips before 24:00 among them, as
-        // Omsi.exe's loader places each tour's bus on its last trip begun (0x73a700): only
-        // the last 20 minutes' trips came, and a map opened in the evening never got the
-        // bus that stands on a light's detector from 20:00 to 04:00 (Städtedreieck's
-        // Bergerplatz, so its evening and night programs never ran).
-        let under_way = |d: &Departure| {
-            loading
-                && self
-                    .times
-                    .get(d.trip)
-                    .and_then(|t| t.get(d.profile))
-                    .is_some_and(|t| d.time + t.duration > tod)
-        };
         let due: Vec<usize> = self
             .departures
             .iter()
             .enumerate()
-            .filter(|(i, d)| {
-                !d.spawned
-                    && d.time <= tod
-                    && (d.time > tod - window || under_way(d))
-                    && self.runs(*i)
-            })
+            .filter(|(i, d)| !d.spawned && d.time <= tod && d.time > tod - window && self.runs(*i))
             .map(|(i, _)| i)
             .collect();
         for i in due {
@@ -295,10 +268,7 @@ impl ScheduleSim {
             // counted as busy at midnight, was never made ready again and stopped running)
             self.later_layover.remove(&i);
             // the tour's bus is still on its way here: it takes the trip on when it arrives
-            if self.tour_prev[i]
-                .and_then(|k| self.tour_bus(k, traffic))
-                .is_some()
-            {
+            if self.tour_prev[i].and_then(|k| self.tour_bus(k, traffic)).is_some() {
                 self.awaiting.insert(i);
                 continue;
             }
@@ -325,10 +295,7 @@ impl ScheduleSim {
             if d.time > tod + TOUR_LAYOVER_MAX {
                 break;
             }
-            if d.spawned
-                || self.later_layover.get(&i).is_some_and(|&t| day_time < t)
-                || !self.runs(i)
-            {
+            if d.spawned || self.later_layover.get(&i).is_some_and(|&t| day_time < t) || !self.runs(i) {
                 continue;
             }
             // (the previous trip of the tour only when it runs today: a tour's trips on other
@@ -339,13 +306,6 @@ impl ScheduleSim {
             // only a trip with stops has a first stop to wait at: a flight (TXL.ttl, every
             // ten minutes) would take off early
             if !trip_has_stations(&self.data.trips[d.trip]) {
-                continue;
-            }
-            // nor one that does not begin at a stop: one that comes in from the map's edge
-            // first stood at the start of its track early, in the way of the trains coming
-            // in (X10 Berlin's S7 trains, edge to edge through Zoologischer Garten, put out
-            // a quarter of an hour early)
-            if !self.times_of(i).begins_at_stop() {
                 continue;
             }
             let prev_end = self.dep_time(k) + self.times_of(k).duration;
@@ -369,7 +329,6 @@ impl ScheduleSim {
         }
         // buses whose ground was unloaded under them wait for it to come back
         for id in std::mem::take(&mut traffic.removed_scheduled) {
-            self.tour_hold.remove(&id);
             if let Some(i) = self.car_departure.remove(&id) {
                 log::debug!("departure {i}: its bus left the loaded tiles, waiting for them");
                 self.waiting.push(i);
@@ -378,7 +337,6 @@ impl ScheduleSim {
         if self.car_departure.len() > 64 + traffic.cars.len() * 2 {
             let alive: std::collections::HashSet<u64> = traffic.cars.iter().map(|c| c.id).collect();
             self.car_departure.retain(|id, _| alive.contains(id));
-            self.tour_hold.retain(|id, _| alive.contains(id));
         }
         // tiles brought lanes, or half a minute went by: the waiting departures may be on
         // loaded ground now, and the routes that stopped short may go on
@@ -439,7 +397,7 @@ impl ScheduleSim {
                 self.retry_at.insert(i, day_time + 3.0);
                 self.waiting.push(i);
             }
-            Placed::Early | Placed::Drop => {}
+            Placed::Drop => {}
         }
     }
 
@@ -470,17 +428,10 @@ impl ScheduleSim {
             // (bridged from the end of what the bus has)
             let (lanes, index) = match last {
                 Some(l) if !lanes.is_empty() => {
-                    let with: Vec<usize> =
-                        std::iter::once(l).chain(lanes.iter().copied()).collect();
+                    let with: Vec<usize> = std::iter::once(l).chain(lanes.iter().copied()).collect();
                     add_connectors(traffic, &with);
                     let (b, ix) = bridge_gaps(&traffic.net, &with);
-                    (
-                        b[1..].to_vec(),
-                        ix[1..]
-                            .iter()
-                            .map(|k| k.saturating_sub(1))
-                            .collect::<Vec<_>>(),
-                    )
+                    (b[1..].to_vec(), ix[1..].iter().map(|k| k.saturating_sub(1)).collect::<Vec<_>>())
                 }
                 _ => {
                     add_connectors(traffic, &lanes);
@@ -508,21 +459,11 @@ impl ScheduleSim {
                         station_route(run.station_steps[si], run.next, &slots[..n], &index),
                     ) {
                         from = ri;
-                        stops.push((
-                            base + ri,
-                            ss,
-                            bay_offset(lat),
-                            *t_dep,
-                            *sid,
-                            world.stop_side(*sid),
-                        ));
+                        stops.push((base + ri, ss, bay_offset(lat), *t_dep, *sid, world.stop_side(*sid)));
                         run.served[si] = true;
                     }
                 }
-                let (ty, rail) = (
-                    traffic.cars[ci].vehicle.ty.clone(),
-                    traffic.cars[ci].is_rail(),
-                );
+                let (ty, rail) = (traffic.cars[ci].vehicle.ty.clone(), traffic.cars[ci].is_rail());
                 place_stops(&traffic.net, &lanes, base, &mut stops, &ty, rail);
                 stops.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
                 log::debug!(
@@ -534,11 +475,7 @@ impl ScheduleSim {
                 let car = &mut traffic.cars[ci];
                 car.state.route.extend(lanes);
                 if let Some(b) = car.bus.as_mut() {
-                    b.stops.extend(
-                        stops
-                            .into_iter()
-                            .map(crate::ai_traffic::bus_service::Stop::from_tuple),
-                    );
+                    b.stops.extend(stops.into_iter().map(crate::ai_traffic::bus_service::Stop::from_tuple));
                 }
                 // (it may have stood waiting at the end of what it had)
                 car.state.planned_next = None;
@@ -586,6 +523,11 @@ impl ScheduleSim {
         self.departures[i].trip
     }
 
+    /// The timetable line (`[newtour]`'s), tour and AI group of departure `i`.
+    pub fn departure_line(&self, i: usize) -> &str {
+        &self.departures[i].line
+    }
+
     pub fn departure_tour(&self, i: usize) -> &str {
         &self.departures[i].tour
     }
@@ -607,25 +549,12 @@ impl ScheduleSim {
     /// Car `car`'s route stops short at step `next` of `steps`: it is carried on as the tiles
     /// come, with the trip's `stations` (left at `leave`) not `served` yet.
     #[allow(clippy::too_many_arguments)]
-    pub fn carry_later(
-        &mut self,
-        car: u64,
-        steps: Vec<Step>,
-        next: usize,
-        stations: &[i64],
-        leave: &[f64],
-        served: Vec<bool>,
-        station_steps: Vec<Option<usize>>,
-    ) {
+    pub fn carry_later(&mut self, car: u64, steps: Vec<Step>, next: usize, stations: &[i64], leave: &[f64], served: Vec<bool>, station_steps: Vec<Option<usize>>) {
         self.running.push(RunningTrip {
             car,
             steps,
             next,
-            stations: stations
-                .iter()
-                .copied()
-                .zip(leave.iter().copied())
-                .collect(),
+            stations: stations.iter().copied().zip(leave.iter().copied()).collect(),
             served,
             station_steps,
         });

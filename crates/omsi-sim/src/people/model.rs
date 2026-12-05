@@ -32,11 +32,7 @@ impl Eye {
     pub fn widened(mut self, extent: Option<(f64, f64)>) -> Eye {
         if let Some((tan_x, tan_y)) = extent {
             let half_diag = tan_x.hypot(tan_y).atan();
-            self.cos_half = self.cos_half.min(
-                (half_diag + 10f64.to_radians())
-                    .min(89f64.to_radians())
-                    .cos(),
-            );
+            self.cos_half = self.cos_half.min((half_diag + 10f64.to_radians()).min(89f64.to_radians()).cos());
         }
         self
     }
@@ -57,13 +53,6 @@ pub struct DoorWants {
     pub places: Vec<(String, bool)>,
 }
 
-/// Sale events to play money sounds
-#[derive(Debug, PartialEq)]
-pub enum SaleEvent {
-    PassengerGaveMoney,
-    PassengerTookTicket(usize),
-}
-
 /// A bus as the passengers know it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BusId {
@@ -71,7 +60,8 @@ pub enum BusId {
     Ai(u64),
 }
 
-impl BusId {}
+impl BusId {
+}
 
 #[derive(Debug, Clone)]
 pub enum State {
@@ -146,8 +136,6 @@ pub struct Person {
     /// Seconds without getting nearer the goal while wanting to move; seconds left
     /// passing through others.
     pub stuck: f32,
-    /// Seconds spent wanting to walk and not moving, across slip-pasts (#3790).
-    pub stuck_total: f32,
     pub ghost: f32,
     /// Seconds a standing vehicle has stood in the way (see the crowd step).
     pub car_wait: f32,
@@ -221,13 +209,8 @@ pub const OFF_PATH: f64 = 0.1;
 /// The corridor a walker at `pos` keeps to: none while they are still well off it. Eased
 /// into it at up to 0.6 m/s (twice a step) on top of walking there, the people getting off
 /// a bus slid sideways from its door to the pavement at twice their pace (#1033, #1079).
-pub fn path_corridor(
-    pos: DVec2,
-    corridor: Option<(DVec2, DVec2, f64)>,
-) -> Option<(DVec2, DVec2, f64)> {
-    corridor.filter(|&(a, b, dev)| {
-        (crowd::clamp_to_corridor(pos, a, b, dev) - pos).length() <= OFF_PATH
-    })
+pub fn path_corridor(pos: DVec2, corridor: Option<(DVec2, DVec2, f64)>) -> Option<(DVec2, DVec2, f64)> {
+    corridor.filter(|&(a, b, dev)| (crowd::clamp_to_corridor(pos, a, b, dev) - pos).length() <= OFF_PATH)
 }
 
 pub fn arrive(from: DVec2, to: DVec2, pace: f64) -> DVec2 {
@@ -242,13 +225,6 @@ pub fn arrive(from: DVec2, to: DVec2, pace: f64) -> DVec2 {
 
 /// Seconds after one passenger's greeting or complaint before anybody says another.
 pub const CHAT_PAUSE: f64 = 12.0;
-
-/// How late the player's bus may be before its boarding passengers say so (s): five
-/// minutes, as Omsi.exe had it. The player may allow more (#2718).
-pub const LATE_TOLERANCE: f64 = 300.0;
-/// How still a bus has to stand before the stop's passengers walk to it, when
-/// [`PeopleSim::board_when_stopped`] is on (m/s; #2757).
-pub const BOARD_STOPPED_SPEED: f64 = 0.2;
 
 /// A cell of `PeopleSim::wall_cells`: when it was made, and its walls with their heights.
 pub type WallCell = (f64, Vec<(Block, f64, f64)>);
@@ -265,7 +241,7 @@ pub struct PeopleSim {
     pub wall_cells: HashMap<(i32, i32, i32), WallCell>,
     pub wall_key: (usize, usize, usize, f64),
     /// Passenger cabins by vehicle files (the front vehicle and its coupled parts).
-    pub cabins: HashMap<Vec<(PathBuf, bool)>, Option<Arc<Cabin>>>,
+    pub cabins: HashMap<Vec<PathBuf>, Option<Arc<Cabin>>>,
     pub player_cabin: Option<Arc<Cabin>>,
     pub player_next_stop: Option<RequestStop>,
     /// Which places of each bus are taken.
@@ -296,9 +272,6 @@ pub struct PeopleSim {
     pub ai_visits: HashMap<u64, (i64, f64)>,
     /// When each bus last had a door open (the passengers' clock).
     pub last_door_open: HashMap<BusId, f64>,
-    /// The buses coming to or listed at a stop near the player, for somebody running up late
-    /// (`runners_tick`): (stop, bus) → where its roll stands.
-    pub runner_rolls: HashMap<(i64, BusId), RollEntry>,
     /// Timetable buses to keep at their stop for a few seconds more (for the traffic): the
     /// bus, the stop it must be serving for it (none: any), the seconds.
     pub holds: Vec<(u64, Option<i64>, f32)>,
@@ -316,14 +289,8 @@ pub struct PeopleSim {
     pub under_bus: hashbrown::HashSet<u32>,
     /// A rider pressed the stop button for the next stop (the app fires the vehicle trigger `int_haltewunsch`).
     pub stop_request: bool,
-    /// Timetable buses whose passenger asked for the next stop (`int_haltewunsch`, taken by
-    /// the app each frame): a bus's script responds to its own request, so the scripts
-    /// that check `haltewunsch` (e.g. `NSAC_City_2Door.bus`) open the exit.
-    pub ai_stop_requests: Vec<u64>,
     /// Tickets sold at the cash desk this session and what they were worth.
     pub tickets_sold: u32,
-    /// How many of the sales above were fares paid without a ticket (#2742).
-    pub fares_no_ticket: u32,
     pub ticket_cash: f32,
     /// The tickets sold since the last `take_sales`: name and value.
     pub sales: Vec<(String, f32)>,
@@ -345,8 +312,6 @@ pub struct PeopleSim {
     pub content: u32,
     pub ticket_requests: u32,
     pub ticket_points: u32,
-    //sale events to play money sounds
-    pub sale_events: Vec<(BusId, SaleEvent)>,
     /// `PAX_Entry<i>_Req`: somebody at the kerb wants in through entry `i`.
     pub entry_req: Vec<bool>,
     /// `PAX_Exit<i>_Req`: somebody inside wants out through exit `i`.
@@ -360,12 +325,9 @@ pub struct PeopleSim {
     pub density: f32,
     /// The clock's time of day in seconds (set by the app): day tickets sell by it.
     pub time_of_day: f64,
-    /// How late the player's bus is on its duty (s; set by the app): over `late_tolerance`,
+    /// How late the player's bus is on its duty (s; set by the app): over five minutes,
     /// boarding passengers may say so.
     pub delay: f64,
-    /// How late the bus may be before they say so (s): [`LATE_TOLERANCE`] unless the
-    /// settings say otherwise (#2718). Zero turns the complaint off.
-    pub late_tolerance: f64,
     /// The game's folder (the ticket pack's voices are found from it).
     pub root: std::path::PathBuf,
     /// What passengers said since the app last collected it (see `take_voice_lines`).
@@ -390,7 +352,6 @@ pub struct PeopleSim {
     /// (Shared with the step that made them rather than copied: a copy was every bus's door
     /// lists and names again, every frame.)
     pub last_buses: Arc<Vec<BusNow>>,
-    pub(super) manual_door_requests: HashMap<u32, (super::DoorRequest, f32)>,
     /// Only avatars: nobody else is put on the map (the passengers are off).
     pub avatar_only: bool,
     /// The player has got up and left the wheel: a standing bus with a door open is left
@@ -401,12 +362,10 @@ pub struct PeopleSim {
     /// wants one of them and boards only a bus showing one of its termini; at a stop no trip
     /// goes on from, anybody takes the first bus (0x61c33c).
     pub stop_targets: Option<HashMap<i64, Vec<(String, HashSet<String>)>>>,
-    /// Per bus stop, the destinations of the trips due there soon (`Schedule::due_trips`,
-    /// made anew every game minute, where their buses are every frame): the people turning
-    /// up draw theirs from these alone, and the stop fills to the share of its number those
-    /// trips ask for until their bus has passed it (`DueTrips::share_of`). None: from all of
-    /// the stop's (no timetable).
-    pub due_dests: Option<crate::timetable_run::DueTrips>,
+    /// Per bus stop, the destinations of the trips due there soon (`Schedule::
+    /// due_destinations`, made anew every game minute): the people turning up draw theirs
+    /// from these alone. None: from all of the stop's (no timetable).
+    pub due_dests: Option<HashMap<i64, HashSet<String>>>,
     /// Game time `due_dests` was made at.
     pub due_at: f64,
     /// The timetable's name of each stop object (`Schedule::stop_names`), the names the
@@ -423,15 +382,11 @@ pub struct PeopleSim {
     /// the HUD shows OMSI's hint for it (`Languages/*_basic*.olf`, `RL_PassDlg_<name>`).
     pub dialog: Option<String>,
     /// The player's duty (`set_duty`): its trip, the stop of it the duty is due at, and
-    /// whether the trip has reached its last stop. A fallback for unrecognized signs.
+    /// whether the trip has reached its last stop. None: free drive, and nobody waiting
+    /// boards the player's bus.
     pub duty: Option<(Arc<DutyTrip>, usize, bool)>,
-    /// Whether the stops of the map fill in free drive (`pax_free_drive`, #2712): `auto`
-    /// fills them while the player has no duty, as OMSI's passengers turned up whatever was
-    /// being driven.
-    pub free_drive_fill: crate::people::free_drive::FreeDriveFill,
-    /// Buses whose validator somebody used since the app last looked (`take_stamped`), with
-    /// the index of that `[stamper]` in the bus's cabin.
-    pub stamped: Vec<(BusId, Option<usize>)>,
+    /// Buses whose validator somebody used since the app last looked (`take_stamped`).
+    pub stamped: Vec<BusId>,
     /// Pedestrians to keep strolling near the player (scaled by `density`).
     pub pedestrians: usize,
     /// Omsi.exe's people (`[AIMaxCountRandom]`'s second line, the `ai_max_humans` setting):
@@ -446,38 +401,17 @@ pub struct PeopleSim {
     pub defer_populate: bool,
     /// Passengers pay the exact fare: no change is ever due.
     pub exact_fare: bool,
-    /// Percentage of eligible alighters allowed to continue as the same person.
-    /// Defaults OFF; multiplayer owner transfer is not enabled yet.
-    pub transfer_percent: f32,
-    /// Compute visual-only boarding signals when requested by this client.
-    pub visual_hailing: bool,
-    /// Optional visual-only response to an approaching full bus.
-    pub visual_full_bus_reaction: bool,
-    pub bad_driving: bool,
-    /// Which doors the passengers may get in through (#3124): as the vehicle says, the
-    /// front one only, the first two, or the rear one. Set by the app from the settings.
-    pub entry_doors: crate::people::entry_doors::EntryDoors,
-    /// The fare is paid without a ticket (#2742): the passenger pays, gets the change and
-    /// goes to their place instead of waiting at the desk for a ticket - and no ticket
-    /// sound or ticket hand-over is made. Set by the app from the settings.
-    pub no_ticket: bool,
     /// How passengers board (`boarding` in the settings): `auto` - pay and take the
     /// ticket by themselves after a moment; `pay` - wait at the desk for the driver to
     /// sell it (and show a pass after `PAY_PATIENCE`); `walk` - no cash desk at all.
     pub boarding: String,
-    /// Rear door boarding (`rear_door_boarding` in the settings, #4055): the passengers may
-    /// get in at any door of the bus on their side of it, not only the front one - each walks
-    /// to the nearest and asks for it there.
-    pub rear_door_boarding: bool,
     /// The chance a boarding passenger takes a standing place although a seat is free
     /// (`standing_chance` in the settings).
     pub stand_chance: f32,
-    pub short_rides_stand: bool,
-    /// Nobody walks to a bus that is still rolling in, nor to its shut doors: they wait at
-    /// the stop until it stands still with a door open (#2757). Off as OMSI had it.
-    pub board_when_stopped: bool,
     /// The driver pressed the ticket key (`ticket_give`): sell the requested ticket.
     pub give_ticket: bool,
+    /// The driver pressed `change_give`: all the change owed goes on the tray at once.
+    pub give_change_all: bool,
     /// The key that sells a ticket, as the HUD names it.
     pub ticket_key: String,
     /// Where the player looks from (set by the app every frame).
@@ -527,9 +461,6 @@ pub struct PeopleSim {
     /// up - and the client's bus took them all, one stream of passengers that never ended
     /// (#842, #840, #830).
     pub handed: Vec<(i64, u64)>,
-    /// LAN play (host): the other players' buses standing at a stop, or just driven off it
-    /// but not yet out of its reach (bus id, stop; see `remote_stops_left`).
-    pub remote_stood: hashbrown::HashSet<(u64, i64)>,
     /// The step's working lists, kept from frame to frame (see `scratch`).
     pub scratch: super::scratch::Scratch,
     /// Where the people's frames spent their time, stage by stage (OMSI_PROFILE).
@@ -551,15 +482,15 @@ pub fn map_human_types(root: &Path, list: &[String]) -> Vec<Arc<HumanType>> {
             format!("Humans/{rel}")
         };
         let path = omsi_cfg::resolve_path(root, &rel);
-        let ty = loaded
-            .entry(path.to_string_lossy().to_lowercase())
-            .or_insert_with(|| match HumanType::load(&path) {
+        let ty = loaded.entry(path.to_string_lossy().to_lowercase()).or_insert_with(|| {
+            match HumanType::load(&path) {
                 Ok(t) => Some(Arc::new(t)),
                 Err(e) => {
                     log::warn!("map human {}: {e:#}", path.display());
                     None
                 }
-            });
+            }
+        });
         if let Some(t) = ty {
             picked.push(t.clone());
         }

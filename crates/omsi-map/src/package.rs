@@ -12,18 +12,7 @@
 //! objects; they are put onto this game's grid with [`crate::tile_local_to_world`], so the grid
 //! must have been set first ([`crate::configure_grid`]).
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-
-mod lines;
-mod places;
-mod relief;
-pub use lines::{
-    GROUP_BRT, GROUP_EXPRESS, GROUP_FEEDER, LineInfo, MODAL_BUS, MODAL_METRO, MODAL_RAIL,
-    MODAL_TRAM, RouteInfo,
-};
-pub use places::{Label, Marker, Region, Street};
-pub use relief::{LINE_CONTOUR, LINE_CONTOUR_INDEX};
+use std::path::Path;
 
 pub const FOLDER: &str = "openomsi-realmap";
 const MAGIC: &[u8; 4] = b"OMSF";
@@ -42,10 +31,6 @@ pub const FILL_CLASSES: usize = 7;
 pub const LINE_RIVER: u8 = 0;
 pub const LINE_RAIL: u8 = 1;
 pub const LINE_BORDER: u8 = 2;
-/// A named street (not drawn, only looked up) and a named street that also says its limits: `width` is the limit
-/// (km/h, 0 = none), `flags` the limit of heavy vehicles (km/h, 0 = the same, or none).
-pub const LINE_STREET: u8 = 3;
-pub const LINE_STREET_LIMITS: u8 = 4;
 
 /// A colour as the manifest writes it, `#rrggbb`.
 pub type Rgb = [u8; 3];
@@ -161,8 +146,6 @@ pub struct Layers {
     /// Rivers, rail and borders (the streets and contours of a package are not here: the
     /// readers that need them read their own classes).
     pub lines: Vec<Line>,
-    /// The contour lines of the ground (classes 5 and 6; `width` is the height in metres): none in a package without relief.
-    pub contours: Vec<Line>,
 }
 
 /// The package of a map (see the module).
@@ -178,21 +161,6 @@ pub struct Package {
     chunk: f64,
     index: Vec<Entry>,
     data: Vec<u8>,
-    names: Vec<String>,
-    by_key: HashMap<(i32, i32), usize>,
-    /// The package folder (`markers.cfg`, `regions.cfg` and `icons/` lie in it).
-    dir: PathBuf,
-    /// The map's folder the package was opened for (its timetable is there).
-    map_dir: PathBuf,
-    regions: Vec<Region>,
-    has_streets: bool,
-    /// Where real north lies: degrees clockwise from the map's own up (the manifest's `north`).
-    north: f32,
-    lines: Vec<LineInfo>,
-    /// The package carries contour lines; the manifest's `terrain_offset`; where heights are written (made on first use).
-    has_contours: bool,
-    terrain_offset: f32,
-    contour_marks: std::sync::OnceLock<Vec<((f64, f64), i32, bool)>>,
 }
 
 /// Bounds-checked reading: any short or odd file ends in `None`, never a panic.
@@ -251,8 +219,6 @@ impl Package {
         let (mut format, mut grid) = (0u32, 0.0f64);
         let (mut name, mut credit) = (String::new(), String::new());
         let (mut dark, mut light) = (Palette::dark(), Palette::light());
-        let mut terrain_offset = 0.0f32;
-        let mut north = 0.0f32;
         for line in text.lines() {
             let line = line.trim();
             if line.starts_with('#') {
@@ -267,14 +233,6 @@ impl Package {
                 "grid" => grid = v.parse().unwrap_or(0.0),
                 "name" => name = v.to_string(),
                 "credit" => credit = v.to_string(),
-                "terrain_offset" => terrain_offset = v.parse().unwrap_or(0.0),
-                "north" => {
-                    north = v
-                        .parse::<f32>()
-                        .ok()
-                        .filter(|n| n.is_finite())
-                        .unwrap_or(0.0)
-                }
                 _ => {
                     // a colour: `water = #..` for the dark map, `light_water = #..` for the light one
                     if let Some(c) = parse_color(v) {
@@ -294,16 +252,7 @@ impl Package {
             return None;
         }
         let data = omsi_cfg::vfs::read(&dir.join("surface.oms")).ok()?;
-        let mut p = Self::parse(data, name, credit, dark, light, grid);
-        if let Some(p) = p.as_mut() {
-            p.dir = dir.clone();
-            p.map_dir = map_dir.to_path_buf();
-            p.terrain_offset = terrain_offset;
-            p.north = north;
-            p.load_relief();
-            p.load_places();
-            p.load_lines();
-        }
+        let p = Self::parse(data, name, credit, dark, light, grid);
         if p.is_none() {
             log::warn!(
                 "map package: {}/surface.oms is not a valid version {VERSION} file: not used",
@@ -337,10 +286,9 @@ impl Package {
         if n_names > r.left() {
             return None;
         }
-        let mut names = Vec::with_capacity(n_names);
         for _ in 0..n_names {
             let n = r.u16()? as usize;
-            names.push(String::from_utf8_lossy(r.take(n)?).into_owned());
+            r.take(n)?;
         }
         let n_chunks = r.u32()? as usize;
         if n_chunks.checked_mul(20)? > r.left() {
@@ -355,11 +303,6 @@ impl Package {
             }
             index.push(Entry { cx, cy, at, len });
         }
-        let by_key = index
-            .iter()
-            .enumerate()
-            .map(|(i, e)| ((e.cx, e.cy), i))
-            .collect();
         Some(Package {
             name,
             credit,
@@ -370,33 +313,16 @@ impl Package {
             chunk,
             index,
             data,
-            names,
-            by_key,
-            dir: PathBuf::new(),
-            map_dir: PathBuf::new(),
-            regions: Vec::new(),
-            has_streets: false,
-            north: 0.0,
-            lines: Vec::new(),
-            has_contours: false,
-            terrain_offset: 0.0,
-            contour_marks: std::sync::OnceLock::new(),
         })
-    }
-
-    /// The map's folder the package was opened for.
-    pub fn map_dir(&self) -> &Path {
-        &self.map_dir
-    }
-
-    /// Where real north lies: degrees clockwise from the map's own up (0 when the manifest does not say).
-    pub fn north(&self) -> f32 {
-        self.north
     }
 
     /// The colours of the dark map or of the light one.
     pub fn palette(&self, light: bool) -> &Palette {
-        if light { &self.light } else { &self.dark }
+        if light {
+            &self.light
+        } else {
+            &self.dark
+        }
     }
 
     /// How many chunks the file has.
@@ -477,20 +403,8 @@ impl Package {
             if n.checked_mul(8)? > r.left() {
                 return None;
             }
-            if class == LINE_CONTOUR || class == LINE_CONTOUR_INDEX {
-                let mut points = Vec::with_capacity(n);
-                for _ in 0..n {
-                    points.push(self.to_world(r.f32()?, r.f32()?));
-                }
-                out.contours.push(Line {
-                    class,
-                    width,
-                    points,
-                });
-                continue;
-            }
             if !matches!(class, LINE_RIVER | LINE_RAIL | LINE_BORDER) {
-                // a street to look up: not for this reader
+                // a street to look up or a contour: not for this reader
                 r.take(n * 8)?;
                 continue;
             }
@@ -505,35 +419,6 @@ impl Package {
             });
         }
         Some(())
-    }
-}
-
-#[cfg(test)]
-impl Package {
-    /// An empty package, for the tests of what hangs on one.
-    pub(crate) fn test_stub() -> Package {
-        Package {
-            name: String::new(),
-            credit: String::new(),
-            dark: Palette::dark(),
-            light: Palette::light(),
-            origin: (0.0, 0.0),
-            grid: 300.0,
-            chunk: 2000.0,
-            index: Vec::new(),
-            data: Vec::new(),
-            names: Vec::new(),
-            by_key: HashMap::new(),
-            dir: PathBuf::new(),
-            map_dir: PathBuf::new(),
-            regions: Vec::new(),
-            has_streets: false,
-            north: 0.0,
-            lines: Vec::new(),
-            has_contours: false,
-            terrain_offset: 0.0,
-            contour_marks: std::sync::OnceLock::new(),
-        }
     }
 }
 
@@ -661,46 +546,17 @@ mod tests {
         let p = Package::open(&dir).expect("docs/examples/openomsi-realmap is a package");
         assert_eq!(p.name, "Synthetic example");
         assert_eq!(p.chunks(), 1);
-        assert_eq!(
-            p.north(),
-            12.0,
-            "the manifest of the example says where north lies"
-        );
         let l = p.layers(None);
         assert_eq!(l.fills[FILL_WATER as usize].len(), 14);
-        for class in [
-            FILL_GREEN,
-            FILL_BUILT,
-            FILL_GRASS,
-            FILL_FOREST,
-            FILL_SPORT,
-            FILL_FARM,
-        ] {
+        for class in [FILL_GREEN, FILL_BUILT, FILL_GRASS, FILL_FOREST, FILL_SPORT, FILL_FARM] {
             assert_eq!(l.fills[class as usize].len(), 2, "class {class}");
         }
         let classes: Vec<u8> = l.lines.iter().map(|x| x.class).collect();
-        assert_eq!(
-            classes,
-            vec![LINE_RIVER, LINE_RIVER, LINE_RAIL, LINE_BORDER]
-        );
-        // a hill: eleven contour lines, from 40 to 60 m, an index line at each tenth
-        assert!(p.has_contours());
-        assert_eq!(l.contours.len(), 11);
-        assert_eq!(
-            l.contours
-                .iter()
-                .filter(|c| c.class == LINE_CONTOUR_INDEX)
-                .map(|c| c.width as i32)
-                .collect::<Vec<_>>(),
-            vec![40, 50, 60]
-        );
+        assert_eq!(classes, vec![LINE_RIVER, LINE_RIVER, LINE_RAIL, LINE_BORDER]);
         // the file's origin is the south-west corner of the tutorial map's tiles (-300, -600): tile (-1, -2)
         let (x, y) = crate::tile_local_to_world(-1, -2, 0.0, 0.0);
         let first = l.fills[FILL_WATER as usize][0][0];
-        assert!(
-            (first.0 - (x + 420.0)).abs() < 1e-3 && (first.1 - (y + 800.0)).abs() < 1e-3,
-            "{first:?}"
-        );
+        assert!((first.0 - (x + 420.0)).abs() < 1e-3 && (first.1 - (y + 800.0)).abs() < 1e-3, "{first:?}");
     }
 
     #[test]

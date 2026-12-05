@@ -3,11 +3,11 @@
 //! motion sensor, the haptic engine, the clipboard and the browser are the app's; the game
 //! only says when it needs them.
 
-use std::ffi::{CString, c_char, c_void};
+use std::ffi::{c_char, c_void, CString};
 use std::sync::Arc;
 use winit::window::Window;
 
-unsafe extern "C" {
+extern "C" {
     /// The game's window (its view) goes onto the app's scene, in front of the launcher.
     fn openomsi_swift_attach_window(view: *mut c_void);
     /// The game's window leaves the scene (the launcher is in front again).
@@ -18,6 +18,7 @@ unsafe extern "C" {
     /// The latest turn of the device (-1 .. 1) into `out`; 0 while there is none yet.
     fn openomsi_swift_tilt_value(out: *mut f32) -> i32;
     fn openomsi_swift_haptic(ms: u32);
+    fn openomsi_swift_open_url(url: *const c_char);
     fn openomsi_swift_set_clipboard(text: *const c_char) -> i32;
     fn openomsi_swift_is_phone() -> i32;
     /// The game window's safe area in pixels: left, top, right, bottom.
@@ -68,11 +69,16 @@ pub(crate) fn buzz(ms: u32) {
     unsafe { openomsi_swift_haptic(ms) }
 }
 
+pub(crate) fn open_url(url: &str) {
+    if let Ok(u) = CString::new(url) {
+        // SAFETY: a nul-terminated string the call only reads
+        unsafe { openomsi_swift_open_url(u.as_ptr()) }
+    }
+}
+
 /// The text onto the system's clipboard (UIPasteboard).
 pub(crate) fn set_clipboard(text: &str) -> bool {
-    let Ok(t) = CString::new(text) else {
-        return false;
-    };
+    let Ok(t) = CString::new(text) else { return false };
     // SAFETY: a nul-terminated string the call only reads
     unsafe { openomsi_swift_set_clipboard(t.as_ptr()) != 0 }
 }

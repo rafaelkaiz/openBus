@@ -11,13 +11,7 @@ impl TrafficSim {
     /// How far behind something standing a vehicle of `ty` stops so that it can pull out
     /// round it later (`crate::ai_motion::pull_out_room` against a standing bus with the
     /// oncoming lane 3.3 m over; by vehicle file).
-    pub fn pull_out_room(
-        &mut self,
-        ty: &VehicleType,
-        front: f32,
-        rear: f32,
-        half_width: f32,
-    ) -> f32 {
+    pub fn pull_out_room(&mut self, ty: &VehicleType, front: f32, rear: f32, half_width: f32) -> f32 {
         if let Some(&r) = self.pull_out_rooms.get(&ty.def.path) {
             return r;
         }
@@ -114,59 +108,6 @@ impl TrafficSim {
         }
     }
 
-    /// How much random traffic a street lane brings (`Lane::density`) where its paths set
-    /// densities per group: each group's density there (its `[rule] trafficdensity`, or what
-    /// it inherits) times how much traffic the map makes of that group relative to its
-    /// first group (the `unsched_trafficdens.txt` factors, never more than the lane's
-    /// own), the largest over the groups. A lane open to some traffic stays a little above
-    /// 0. Taking the rarest group's rule as it was, BRT Berlin's Kurfürstendamm bus lanes,
-    /// open only to ambulances (3.0 at a factor of 0.0002), spawned queues of ambulances.
-    /// None: the lane keeps the density its paths gave it (no rules per group, or the map
-    /// has no `unsched_trafficdens.txt`).
-    pub fn spawn_density(&self, lane: &crate::traffic::Lane) -> Option<f32> {
-        if lane.kind != LaneKind::Street || lane.group_density.is_empty() || !self.group_curves {
-            return None;
-        }
-        let reference = self.groups.first().map(|g| g.factor).filter(|f| *f > 0.0)?;
-        let mut busiest: Option<f32> = None;
-        for (g, group) in self.groups.iter().enumerate() {
-            // (a group with no street vehicles brings nobody here)
-            let on_streets = self
-                .types
-                .iter()
-                .any(|t| t.3 == g && t.2 == LaneKind::Street);
-            let Some(rules) = self
-                .group_uvg
-                .get(g)
-                .copied()
-                .flatten()
-                .filter(|_| on_streets)
-            else {
-                continue;
-            };
-            let density_here = lane.pool_density(&self.uvg_defaults, rules);
-            if density_here > 0.0 {
-                let weighed = density_here * (group.factor / reference).clamp(0.0, 1.0);
-                busiest = Some(busiest.map_or(weighed, |b| b.max(weighed)));
-            }
-        }
-        Some(busiest.map_or(0.0, |d| d.max(SPAWN_DENSITY_FLOOR)))
-    }
-
-    /// `spawn_density` for the lanes `lanes` (those of a new tile, or all at the start).
-    pub fn set_spawn_densities(&mut self, lanes: std::ops::Range<usize>) {
-        for l in lanes {
-            if let Some(d) = self
-                .net
-                .lanes
-                .get(l)
-                .and_then(|lane| self.spawn_density(lane))
-            {
-                self.net.lanes[l].density = d;
-            }
-        }
-    }
-
     /// A random vehicle type for a lane of `kind`: on a street `lane`, of the groups that
     /// lane carries, as much as it carries of each.
     pub fn pick_type(&mut self, kind: LaneKind, lane: Option<usize>) -> Option<Arc<VehicleType>> {
@@ -195,16 +136,8 @@ impl TrafficSim {
             .collect();
         // (and only the vehicles the lane is open to: Grundorf's trucks where it says
         // `trucks`, Omsi.exe 0x71d714)
-        let barred: Vec<*const VehicleType> = match lane
-            .filter(|_| kind == LaneKind::Street)
-            .and_then(|i| self.net.lanes.get(i))
-        {
-            Some(l) => self
-                .types
-                .iter()
-                .filter(|t| !l.allows(t.0.def.ai_veh_type))
-                .map(|t| Arc::as_ptr(&t.0))
-                .collect(),
+        let barred: Vec<*const VehicleType> = match lane.filter(|_| kind == LaneKind::Street).and_then(|i| self.net.lanes.get(i)) {
+            Some(l) => self.types.iter().filter(|t| !l.allows(t.0.def.ai_veh_type)).map(|t| Arc::as_ptr(&t.0)).collect(),
             None => Vec::new(),
         };
         let weight = |t: &(Arc<VehicleType>, f32, LaneKind, usize)| -> f32 {
@@ -234,9 +167,6 @@ impl TrafficSim {
             .map(|t| t.0.clone())
     }
 }
-
-/// The least `spawn_density` of a lane open to some random traffic.
-pub const SPAWN_DENSITY_FLOOR: f32 = 0.05;
 
 /// How many times the base street target the neighbourhood asks for, from the trafficdensity
 /// of each street lane starting near the player (0 for a no_cars lane): the count of lanes

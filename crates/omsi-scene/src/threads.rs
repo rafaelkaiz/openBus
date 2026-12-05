@@ -12,7 +12,7 @@
 pub fn lower_thread_priority() {
     #[cfg(target_os = "macos")]
     {
-        unsafe extern "C" {
+        extern "C" {
             fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
         }
         const QOS_CLASS_UTILITY: u32 = 0x11;
@@ -24,7 +24,7 @@ pub fn lower_thread_priority() {
     #[cfg(windows)]
     {
         #[link(name = "kernel32")]
-        unsafe extern "system" {
+        extern "system" {
             fn GetCurrentThread() -> isize;
             fn SetThreadPriority(thread: isize, priority: i32) -> i32;
         }
@@ -36,7 +36,7 @@ pub fn lower_thread_priority() {
     }
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
-        unsafe extern "C" {
+        extern "C" {
             fn setpriority(which: i32, who: u32, prio: i32) -> i32;
         }
         // (PRIO_PROCESS with 0 names the calling thread on Linux)
@@ -53,11 +53,7 @@ pub fn lower_thread_priority() {
 pub fn background_pool() -> &'static rayon::ThreadPool {
     static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
     POOL.get_or_init(|| {
-        let n = (std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(4)
-            / 4)
-        .max(1);
+        let n = (std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4) / 4).max(1);
         rayon::ThreadPoolBuilder::new()
             .num_threads(n)
             .thread_name(|i| format!("background {i}"))

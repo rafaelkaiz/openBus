@@ -5,29 +5,13 @@ use super::*;
 
 impl PeopleSim {
     /// The buses somebody stamped a ticket in since the last call (the app fires their
-    /// `ev_Stamper` sound trigger): `None` the player's, else the AI car's id, with the
-    /// index of the `[stamper]` used (counted over the whole cabin, from 0).
-    pub fn take_stamped(&mut self) -> Vec<(Option<u64>, Option<usize>)> {
+    /// `ev_Stamper` sound trigger): `None` the player's, else the AI car's id.
+    pub fn take_stamped(&mut self) -> Vec<Option<u64>> {
         std::mem::take(&mut self.stamped)
             .into_iter()
-            .map(|(b, k)| match b {
-                BusId::Ai(id) => (Some(id), k),
-                _ => (None, k),
-            })
-            .collect()
-    }
-
-    /// Money-related events to be handled by the app.
-    /// `None` identifies the player's bus; `Some(id)` identifies an AI bus.
-    pub fn take_sale_events(&mut self) -> Vec<(Option<u64>, SaleEvent)> {
-        std::mem::take(&mut self.sale_events)
-            .into_iter()
-            .map(|(b, event)| {
-                let bus = match b {
-                    BusId::Ai(id) => Some(id),
-                    _ => None,
-                };
-                (bus, event)
+            .map(|b| match b {
+                BusId::Ai(id) => Some(id),
+                _ => None,
             })
             .collect()
     }
@@ -82,15 +66,10 @@ impl PeopleSim {
     /// `on_foot` into a list kept from frame to frame (the traffic asks every frame).
     pub fn on_foot_into(&self, out: &mut Vec<(DVec3, DVec2, bool)>) {
         out.clear();
-        out.extend(
-            self.people
-                .iter()
-                .filter(|p| p.place == Place::Ground)
-                .map(|p| {
-                    let waiting = matches!(&p.state, State::Pax(x) if x.inside.is_none());
-                    (p.position, p.vel, waiting)
-                }),
-        );
+        out.extend(self.people.iter().filter(|p| p.place == Place::Ground).map(|p| {
+            let waiting = matches!(&p.state, State::Pax(x) if x.inside.is_none());
+            (p.position, p.vel, waiting)
+        }));
     }
 
     pub fn strollers(&self) -> Vec<(usize, f32)> {
@@ -102,14 +81,9 @@ impl PeopleSim {
     /// `strollers` into a list kept from frame to frame (the traffic asks every frame).
     pub fn strollers_into(&self, out: &mut Vec<(usize, f32)>) {
         out.clear();
-        out.extend(self.people.iter().filter_map(|p| {
-            match &p.state {
-                State::Strolling(walk) => walk
-                    .legs
-                    .get(walk.leg)
-                    .map(|leg| (leg.lane, leg.dist(walk.s))),
-                _ => None,
-            }
+        out.extend(self.people.iter().filter_map(|p| match &p.state {
+            State::Strolling(walk) => walk.legs.get(walk.leg).map(|leg| (leg.lane, leg.dist(walk.s))),
+            _ => None,
         }));
     }
 
@@ -120,16 +94,9 @@ impl PeopleSim {
             exit_req: self.exit_req.clone(),
             entry_busy: self.entry_busy.clone(),
             exit_busy: self.exit_busy.clone(),
-            places: self
-                .pax_places
-                .get(&BusId::Player)
-                .cloned()
-                .unwrap_or_default(),
+            places: self.pax_places.get(&BusId::Player).cloned().unwrap_or_default(),
         };
-        match self.cabin_made(b) {
-            Some(cabin) => Self::write_door_requests_cabin(b, &doors, &cabin),
-            None => Self::write_door_requests(b, &doors),
-        }
+        Self::write_door_requests(b, &doors);
     }
 
     /// Who wants a timetable bus to stop, as Omsi.exe asks before it lets one pull in
@@ -151,20 +118,7 @@ impl PeopleSim {
                         waiting.insert(s);
                     }
                 }
-                // somebody late, still on the way up to the stop
-                Task::WalkingToBusstop if x.late.is_some() && x.inside.is_none() => {
-                    if let Some(s) = x.stop {
-                        waiting.insert(s);
-                    }
-                }
                 _ => {}
-            }
-        }
-        for (request, remaining) in self.manual_door_requests.values() {
-            if request.exit && *remaining > 0.0 {
-                if let BusId::Ai(id) = request.bus {
-                    alighting.insert(id);
-                }
             }
         }
         (alighting, waiting)
@@ -184,10 +138,9 @@ impl PeopleSim {
         self.seats
             .iter()
             .filter_map(|(id, places)| match id {
-                BusId::Ai(id) if !places.is_empty() => Some((
-                    *id,
-                    (aboard.get(id).copied().unwrap_or(0) as f32 / places.len() as f32).min(1.0),
-                )),
+                BusId::Ai(id) if !places.is_empty() => {
+                    Some((*id, (aboard.get(id).copied().unwrap_or(0) as f32 / places.len() as f32).min(1.0)))
+                }
                 _ => None,
             })
             .collect()
@@ -209,12 +162,6 @@ impl PeopleSim {
         std::mem::take(&mut self.ai_requests)
     }
 
-    /// Timetable buses whose passenger asked for the next stop, for the traffic to press
-    /// `int_haltewunsch` on.
-    pub fn take_ai_stop_requests(&mut self) -> Vec<u64> {
-        std::mem::take(&mut self.ai_stop_requests)
-    }
-
     /// A line for the HUD about something that just happened.
     pub fn take_message(&mut self) -> Option<String> {
         self.message.take()
@@ -233,10 +180,7 @@ impl PeopleSim {
         }
         self.people.iter().find(|p| matches!(&p.state, State::Pax(x) if x.inside == Some(BusId::Player) && x.ticket == TICKET_BUY && x.sub == 5))?;
         let (name, value) = self.request.clone()?;
-        Some(format!(
-            "Passenger waiting for a ticket: {name} {value:.2} - press {}",
-            self.ticket_key
-        ))
+        Some(format!("Passenger waiting for a ticket: {name} {value:.2} - press {}", self.ticket_key))
     }
 
     /// People sitting on each `[passpos]` of the player's bus, for `GetHumanCountOnSeat`
@@ -248,17 +192,10 @@ impl PeopleSim {
             return Vec::new();
         };
         let sitting = self.people.iter().filter_map(|p| match &p.state {
-            State::Pax(x) if x.inside == Some(BusId::Player) && x.task == Task::SittingInBus => {
-                x.seat
-            }
+            State::Pax(x) if x.inside == Some(BusId::Player) && x.task == Task::SittingInBus => x.seat,
             _ => None,
         });
-        let avatars = self
-            .avatar_cmds
-            .values()
-            .filter_map(|c| c.seat)
-            .filter(|s| s.0 == BusId::Player)
-            .map(|s| s.1);
+        let avatars = self.avatar_cmds.values().filter_map(|c| c.seat).filter(|s| s.0 == BusId::Player).map(|s| s.1);
         seat_numbers(&cabin.seats, sitting.chain(avatars))
     }
 
@@ -308,10 +245,7 @@ impl PeopleSim {
                 total / n as f64
             ));
             if !self.stage_stats.0.is_empty() {
-                out.push_str(&format!(
-                    "; stages avg/longest ms: {}",
-                    self.stage_stats.line(n)
-                ));
+                out.push_str(&format!("; stages avg/longest ms: {}", self.stage_stats.line(n)));
             }
         }
         out

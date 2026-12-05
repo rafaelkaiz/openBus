@@ -46,16 +46,12 @@ impl TextCache {
     /// The texture of `text` at `px` pixels in `color` (alpha = opacity of the outline), and
     /// its size.
     pub(super) fn label(&mut self, r: &Renderer, scene: &mut Scene, text: &str, px: u32, color: [u8; 4]) -> Label {
-        self.label_raw(r, scene, &omsi_ui::tr(text), px, color)
-    }
-
-    /// Render text already prepared by the caller, including player chat and names.
-    pub(super) fn label_raw(&mut self, r: &Renderer, scene: &mut Scene, text: &str, px: u32, color: [u8; 4]) -> Label {
         let color = [color[0], color[1], color[2], outline_for(color, if self.flat { 1.0 } else { self.backdrop })];
         // (in the interface's language: the menu, the notes, the windows; a letter and its
         // combining mark as one, as macOS gives file names - the weather "Eiseska\u{308}lte"
         // showed a box after its "a" in the menu's list)
-        let text = &*omsi_ui::text::composed(text);
+        let text = omsi_ui::tr(text);
+        let text = &*omsi_ui::text::composed(&text);
         let key = (text.to_string(), px, color);
         if let Some(l) = self.labels.get_mut(&key) {
             l.used = self.frame;
@@ -414,23 +410,6 @@ impl TextCache {
         Some(self.cached(r, scene, key, (px, px), || {
             let mask = omsi_ui::icons::rasterize(name, px).unwrap_or_else(|| vec![0; (px * px) as usize]);
             mask.iter().flat_map(|&a| [rgba[0], rgba[1], rgba[2], (a as u32 * rgba[3] as u32 / 255) as u8]).collect()
-        }))
-    }
-
-    /// A built-in SVG icon with its own colours, cached at its rendered size.
-    pub(super) fn color_icon(
-        &mut self,
-        r: &Renderer,
-        scene: &mut Scene,
-        name: &str,
-        px: u32,
-    ) -> Option<TextureId> {
-        let svg = omsi_ui::icons::svg(name)?;
-        let px = px.max(8);
-        let key = (format!("\u{0}color_icon:{name}"), px, [0; 4]);
-        Some(self.cached(r, scene, key, (px, px), || {
-            omsi_ui::icons::rasterize_rgba(svg, px, px)
-                .unwrap_or_else(|| vec![0; px as usize * px as usize * 4])
         }))
     }
 

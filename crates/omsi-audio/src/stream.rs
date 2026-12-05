@@ -44,9 +44,6 @@ pub struct StreamInner {
     /// How much is gathered before playing starts again after a stall, in seconds: a
     /// connection that stalled once tends to stall again, so each stall asks for more.
     prebuffer: f32,
-    /// How much more each stall asks for, and the most it ever asks for (seconds).
-    step: f32,
-    limit: f32,
     /// The voice ends (the radio was switched off or to another station).
     pub closed: bool,
     /// Frames taken out, and the flush mark last acted on (see `StreamBuf::flush_to`).
@@ -87,7 +84,7 @@ impl StreamInner {
             (Some(a), Some(b)) => Some((a, b)),
             _ => {
                 self.playing = false;
-                self.prebuffer = (self.prebuffer + self.step).min(self.limit);
+                self.prebuffer = (self.prebuffer + 1.0).min(6.0);
                 None
             }
         }
@@ -102,29 +99,10 @@ impl StreamInner {
 
 impl Default for StreamBuf {
     fn default() -> Self {
-        Self::with_buffering(FRAMES, 1.5, 1.0, 6.0)
-    }
-}
-
-impl StreamBuf {
-    /// A buffer for live voice: a ring of `capacity` frames, playing starts once `prebuffer`
-    /// seconds are gathered, and a stall asks for `step` seconds more (never above `limit`) -
-    /// the radio's defaults (1.5 s, 1 s, 6 s) are far too slow for a conversation.
-    pub fn with_buffering(capacity: usize, prebuffer: f32, step: f32, limit: f32) -> Self {
-        let (tx, rx) = spsc::channel(capacity);
+        let (tx, rx) = spsc::channel(FRAMES);
         StreamBuf {
             feed: Mutex::new(tx),
-            tap: Mutex::new(Some(StreamInner {
-                frames: rx,
-                rate: 44100,
-                playing: false,
-                prebuffer,
-                step,
-                limit,
-                closed: false,
-                taken: 0,
-                flushed: 0,
-            })),
+            tap: Mutex::new(Some(StreamInner { frames: rx, rate: 44100, playing: false, prebuffer: 1.5, closed: false, taken: 0, flushed: 0 })),
             rate: AtomicU32::new(44100),
             pushed: AtomicU64::new(0),
             taken: AtomicU64::new(0),
@@ -135,7 +113,9 @@ impl StreamBuf {
             meta: Mutex::new((String::new(), String::new())),
         }
     }
+}
 
+impl StreamBuf {
     /// The mixer's end, for the voice that plays it (once).
     pub(crate) fn take_tap(&self) -> Option<StreamInner> {
         self.tap.lock().take()
@@ -147,8 +127,7 @@ impl StreamBuf {
         let mut tx = self.feed.lock();
         if self.rate.load(Ordering::Relaxed) != rate {
             self.rate.store(rate, Ordering::Release);
-            self.flush_to
-                .store(self.pushed.load(Ordering::Relaxed), Ordering::Release);
+            self.flush_to.store(self.pushed.load(Ordering::Relaxed), Ordering::Release);
         }
         for f in frames {
             let mut f = f;
@@ -168,12 +147,8 @@ impl StreamBuf {
         if self.is_closed() {
             return 0.0;
         }
-        let from = self
-            .taken
-            .load(Ordering::Acquire)
-            .max(self.flush_to.load(Ordering::Acquire));
-        self.pushed.load(Ordering::Acquire).saturating_sub(from) as f32
-            / self.rate.load(Ordering::Relaxed).max(1) as f32
+        let from = self.taken.load(Ordering::Acquire).max(self.flush_to.load(Ordering::Acquire));
+        self.pushed.load(Ordering::Acquire).saturating_sub(from) as f32 / self.rate.load(Ordering::Relaxed).max(1) as f32
     }
 
     /// Whether the mixer is playing it (not waiting for the buffer to fill).
@@ -232,10 +207,7 @@ mod tests {
         assert!(b.take_tap().is_none());
         tap.sync(&b);
         tap.prebuffer = 0.0;
-        assert_eq!(
-            (tap.rate, tap.pair().map(|p| p.0[0])),
-            (48_000, Some(100.0))
-        );
+        assert_eq!((tap.rate, tap.pair().map(|p| p.0[0])), (48_000, Some(100.0)));
         tap.advance();
         tap.publish(&b);
         assert!((b.buffered() - 9.0 / 48_000.0).abs() < 1e-6 && b.is_playing());

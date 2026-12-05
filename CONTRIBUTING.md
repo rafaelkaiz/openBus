@@ -15,8 +15,7 @@ Thanks for helping! A few rules keep the project healthy:
 
 1. Work on a branch of your own (of your fork), never on `main`, and open a pull request
    against `main`. Unfinished work can be opened as a draft.
-2. Fill in the template: what the player notices, how to test it, before/after screenshots
-   if anything changes on screen (launcher or game), what could break.
+2. Fill in the template: what the player notices, how to test it, what could break.
 3. The checks run on every push, and test builds for Windows, macOS, Linux and Android are
    linked in a comment, so anyone can try the change before it is merged.
 4. One maintainer other than the author approves it, and it is merged. Some parts need a
@@ -42,14 +41,8 @@ Thanks for helping! A few rules keep the project healthy:
 ## Translations
 
 The interface texts are in [`crates/omsi-app/locales/app.yml`](crates/omsi-app/locales/app.yml),
-the English reference, with the English text as the key. Each language has its own file beside
-it, `app.<language>.yml` (`app.de.yml`, `app.pt-pt.yml`, ...), one line `"English": "translation"`
-per text. A new text goes into app.yml and into every language's file; texts a language lacked
-before may stay missing for now (`cargo test -p omsi-launcher-core --test translations -- --ignored`
-lists them). `cargo test -p omsi-launcher-core --test translations` fails on a translation of a text
-app.yml does not have. A pull request that changes the translations is checked automatically:
+with the English text as the key. A pull request that changes it is checked automatically:
 
-* a new text in app.yml must be translated in every `app.<language>.yml`;
 * add or correct texts of your language; keep the placeholders (`%{packs}`, `{}`) of the key;
 * do not remove a key or reword the English one - the code looks texts up by it;
 * changing another contributor's existing translation is fine when it is a correction - say

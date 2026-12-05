@@ -6,18 +6,8 @@ since=${2:-}
 
 newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; }
 
-# The entries a release adds are the ones that came into the "Unreleased" section since the
-# previous release; the sections of the versions below it are history and never count.
-unreleased() {
-  git show "$1:CHANGELOG.md" 2>/dev/null | awk '/^## Unreleased/ {f = 1; next} /^## / {f = 0} f'
-}
-
 added_since() {
-  before=$(mktemp) after=$(mktemp)
-  unreleased "$1" > "$before"
-  unreleased "$2" > "$after"
-  diff "$before" "$after" | grep '^>' | sed 's/^> //' | grep -v '^## ' || true
-  rm -f "$before" "$after"
+  git diff --unified=0 "$1" "$2" -- CHANGELOG.md | grep '^+' | grep -v '^+++' | sed 's/^+//' | grep -v '^## ' || true
 }
 
 if [ -z "$since" ]; then
@@ -60,10 +50,10 @@ cat <<NOTES
 
 | Platform | Download |
 | --- | --- |
-| Windows x64 | \`openOMSI-$version-windows-x64-setup.exe\` (installer) or \`openOMSI-$version-windows-x64.zip\` |
-| Windows ARM64 | \`openOMSI-$version-windows-arm64-setup.exe\` (installer) or \`openOMSI-$version-windows-arm64.zip\` |
-| macOS (Apple silicon) | \`openOMSI-$version-macos-arm64.dmg\` (disk image) or \`openOMSI-$version-macos-arm64.zip\` |
-| macOS (Intel) | \`openOMSI-$version-macos-x64.dmg\` (disk image) or \`openOMSI-$version-macos-x64.zip\` |
+| Windows x64 | \`openOMSI-$version-windows-x64.zip\` |
+| Windows ARM64 | \`openOMSI-$version-windows-arm64.zip\` |
+| macOS (Apple silicon) | \`openOMSI-$version-macos-arm64.zip\` |
+| macOS (Intel) | \`openOMSI-$version-macos-x64.zip\` |
 | Linux x64 | \`openOMSI-$version-linux-x64.zip\` |
 | Linux ARM64 | \`openOMSI-$version-linux-arm64.zip\` |
 | Android (arm64, 8.0+) | \`openOMSI-$version-android-arm64.apk\` |

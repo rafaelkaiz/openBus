@@ -52,11 +52,7 @@ pub fn compute_mesh_props(ty: &VehicleType, var: &dyn Fn(&str) -> Option<f32>) -
                 // when the variable is set
                 if let Some((_, _, v)) = m.change.as_ref().filter(|_| !m.item) {
                     // (its items follow it: item n shows at n, 1 <= n <= their number)
-                    let items = def.materials[mi + 1..]
-                        .iter()
-                        .take_while(|d| d.item)
-                        .count()
-                        .max(1) as f32;
+                    let items = def.materials[mi + 1..].iter().take_while(|d| d.item).count().max(1) as f32;
                     if let Some(slot) = override_slot(&vm.materials, m) {
                         // (the item as Omsi.exe picks it: the variable rounded is 1; an
                         // undeclared one is 0 - see scene.rs `change_picks_item`)
@@ -66,11 +62,7 @@ pub fn compute_mesh_props(ty: &VehicleType, var: &dyn Fn(&str) -> Option<f32>) -
                             .ok()
                             .or_else(|| var(v))
                             .unwrap_or(0.0);
-                        let n = if x.is_finite() {
-                            x.round_ties_even()
-                        } else {
-                            0.0
-                        };
+                        let n = if x.is_finite() { x.round_ties_even() } else { 0.0 };
                         props.slot_night[slot] = if n >= 1.0 && n <= items { 1.0 } else { 0.0 };
                     }
                 }
@@ -90,16 +82,17 @@ pub fn compute_mesh_props(ty: &VehicleType, var: &dyn Fn(&str) -> Option<f32>) -
                             .or_else(|| var(v))
                             // (a variable the bus does not have: always on, see below)
                             .unwrap_or(1.0);
-                        props.slot_light[slot] =
-                            props.slot_light[slot].max(if x >= 0.5 { 1.0 } else { 0.0 });
+                        props.slot_light[slot] = props.slot_light[slot].max(if x >= 0.5 { 1.0 } else { 0.0 });
                     }
                 }
             }
-            // Unknown visibility names leave the mesh shown. They must stay unresolved:
-            // the same missing name in [matl_change] selects the base material.
-            // (several conditions, a range, a negation or `||`: see `MeshDef::visible_any`)
-            if let Some(shown) = def.visible_by(&var) {
-                props.visible = shown;
+            // (a variable the bus does not declare is 0: Omsi.exe registers every
+            // `[visible]` and `[alphascale]` variable in the varlist as it reads the model,
+            // 0x5efae8 -> VarList_Register - left visible, the 2nd..nth variant of a
+            // destination display stood over the one shown)
+            if let Some((v, value)) = &def.visible {
+                let x = var(v).unwrap_or(0.0);
+                props.visible = (x - value).abs() < 0.5;
             }
             // [illumination_interior] a b c d: the interior lights (by index) lighting this mesh
             let mut interior = 0.0f32;
@@ -122,13 +115,7 @@ pub fn compute_mesh_props(ty: &VehicleType, var: &dyn Fn(&str) -> Option<f32>) -
             props.interior = interior * 0.5;
             for m in &def.materials {
                 if let Some(v) = &m.alphascale {
-                    let x = v
-                        .trim()
-                        .parse::<f32>()
-                        .ok()
-                        .or_else(|| var(v))
-                        .unwrap_or(0.0);
-                    if let Some(slot) = override_slot(&vm.materials, m) {
+                    if let (Some(x), Some(slot)) = (Some(var(v).unwrap_or(0.0)), override_slot(&vm.materials, m)) {
                         let boost = if v.trim().to_ascii_lowercase().starts_with("rain_window") {
                             1.8
                         } else {
@@ -178,21 +165,19 @@ impl PropSource {
 #[derive(Debug, Clone, Default)]
 pub(super) struct MeshPlan {
     pub(super) slots: usize,
-    /// `[matl_change]` (missing: base material) and `[matl_lightmap]` (missing: on) per slot.
+    /// `[matl_change]` (default 1) and `[matl_lightmap]` (default 1: a variable the bus does not have is on) per slot.
     pub(super) night: Vec<(usize, PropSource)>,
     pub(super) light: Vec<(usize, PropSource)>,
-    /// `[visible]`: each condition of `MeshDef::visible_any` with its variable's index (None:
-    /// an unresolved name, whose condition is ignored) - shown when all of any one group hold;
-    /// empty: always.
-    pub(super) visible: Vec<Vec<(Option<usize>, omsi_model::VisibleCond)>>,
+    /// `[visible]` variable (None: one the bus does not declare, which reads 0) and value.
+    pub(super) visible: Option<(Option<usize>, f32)>,
     /// `[illumination_interior]`: (brightness, range).
     pub(super) interior: Vec<(PropSource, f32)>,
     /// `[alphascale]`, `[texcoordtransX/Y]` variables per slot; the third field of `alpha`
     /// boosts a raindrop-film layer (`Rain_Window_*_Wetness`) so it stays visible instead of
     /// reading as the texture's own faint alpha (its drops are only a few percent opaque,
     /// so a middling wetness value was nearly invisible against the glass behind it).
-    /// An undeclared `[alphascale]` variable reads 0.
-    pub(super) alpha: Vec<(usize, PropSource, f32)>,
+    /// (An undeclared `[alphascale]` variable reads 0, as `[visible]`'s.)
+    pub(super) alpha: Vec<(usize, Option<usize>, f32)>,
     pub(super) uv_x: Vec<(usize, usize)>,
     pub(super) uv_y: Vec<(usize, usize)>,
 }
@@ -215,17 +200,10 @@ pub(super) struct PropsPlan {
     /// as `Dirt_Norm` join it later, and an `[alphascale]` on one must then find it).
     pub(super) vars_seen: usize,
     pub(super) built: bool,
-    /// The emissive slots the scripts drive (`emission::plan`) and each one's faded level.
-    pub(super) emit: Vec<super::emission::EmitSlot>,
-    pub(super) emit_level: Vec<f32>,
 }
 
 impl PropsPlan {
-    pub(super) fn refresh(
-        &mut self,
-        ty: &VehicleType,
-        var_index: &HashMap<String, omsi_script::VarId>,
-    ) {
+    pub(super) fn refresh(&mut self, ty: &VehicleType, var_index: &HashMap<String, omsi_script::VarId>) {
         if self.built && self.vars_seen == var_index.len() {
             return;
         }
@@ -254,12 +232,13 @@ impl PropsPlan {
                         plan.light.push((slot, source(v)));
                     }
                     if let Some(name) = m.alphascale.as_deref() {
-                        let boost = if name.trim().to_ascii_lowercase().starts_with("rain_window") {
-                            1.8
-                        } else {
-                            1.0
-                        };
-                        plan.alpha.push((slot, source(name), boost));
+                        let boost =
+                            if name.trim().to_ascii_lowercase().starts_with("rain_window") {
+                                1.8
+                            } else {
+                                1.0
+                            };
+                        plan.alpha.push((slot, var(name), boost));
                     }
                     if let Some(i) = m.texcoord_trans_x.as_deref().and_then(var) {
                         plan.uv_x.push((slot, i));
@@ -269,9 +248,9 @@ impl PropsPlan {
                     }
                 }
                 plan.visible = def
-                    .visible_groups()
-                    .map(|g| g.iter().map(|c| (var(&c.variable), c.clone())).collect())
-                    .collect();
+                    .visible
+                    .as_ref()
+                    .map(|(v, value)| (var(v), *value));
                 for idx in &def.illumination_interior {
                     if let Some(il) = usize::try_from(*idx)
                         .ok()
@@ -287,9 +266,7 @@ impl PropsPlan {
         self.dirt.clear();
         for (i, vm) in ty.meshes.iter().enumerate() {
             for m in &ty.model.meshes[vm.def_index].materials {
-                let Some(name) = m.alphascale.as_deref().map(str::trim) else {
-                    continue;
-                };
+                let Some(name) = m.alphascale.as_deref().map(str::trim) else { continue };
                 let wiped = if name.eq_ignore_ascii_case("dirt_norm") {
                     false
                 } else if name.eq_ignore_ascii_case("dirt_wiped") {
@@ -303,11 +280,6 @@ impl PropsPlan {
             }
         }
         self.dirt_wiped = var("dirt_wiped");
-        let emit = super::emission::plan(ty, &var);
-        if emit.len() != self.emit.len() {
-            self.emit_level.clear();
-        }
-        self.emit = emit;
         self.lights = ty
             .model
             .meshes
@@ -343,11 +315,7 @@ impl PropsPlan {
             props.visible = true;
             for &(slot, src) in &plan.night {
                 let x = src.value(vars, 0.0);
-                props.slot_night[slot] = if x.is_finite() && x.round_ties_even() == 1.0 {
-                    1.0
-                } else {
-                    0.0
-                };
+                props.slot_night[slot] = if x.is_finite() && x.round_ties_even() == 1.0 { 1.0 } else { 0.0 };
             }
             for &(slot, _) in &plan.light {
                 props.slot_light[slot] = 0.0;
@@ -356,30 +324,21 @@ impl PropsPlan {
             // texture stage of one whose variable reads under 0.5, 0x7fe51f - never half lit;
             // one whose variable the bus does not have - index -1 - is always on, 0x7fe4e7)
             for &(slot, src) in &plan.light {
-                props.slot_light[slot] =
-                    props.slot_light[slot].max(if src.value(vars, 1.0) >= 0.5 {
-                        1.0
-                    } else {
-                        0.0
-                    });
+                props.slot_light[slot] = props.slot_light[slot].max(if src.value(vars, 1.0) >= 0.5 { 1.0 } else { 0.0 });
             }
-            if !plan.visible.is_empty() {
-                props.visible = plan.visible.iter().any(|g| {
-                    g.iter().all(|(i, c)| {
-                        i.and_then(|i| vars.get(i).copied())
-                            .is_none_or(|x| c.holds(x))
-                    })
-                });
+            if let Some((i, value)) = plan.visible {
+                let x = i.and_then(|i| vars.get(i).copied()).unwrap_or(0.0);
+                props.visible = (x - value).abs() < 0.5;
             }
             let mut interior = 0.0f32;
             for &(src, range) in &plan.interior {
                 interior = interior.max(src.value(vars, 0.0).clamp(0.0, 1.0) * range);
             }
             props.interior = interior * 0.5;
-            for &(slot, src, boost) in &plan.alpha {
-                let x = match src {
-                    PropSource::Missing => 0.0,
-                    src => src.value(vars, 1.0),
+            for &(slot, i, boost) in &plan.alpha {
+                let x = match i {
+                    Some(i) => vars.get(i).copied().unwrap_or(1.0),
+                    None => 0.0,
                 };
                 props.slot_alpha[slot] = (x * boost).clamp(0.0, 1.0);
             }

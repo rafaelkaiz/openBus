@@ -4,79 +4,38 @@
 //! Everything slow runs on a thread of its own and comes back as a [`Msg`]; the window
 //! drains them at the start of each frame, so it never waits.
 
-mod messages;
-mod vehicle;
-
-#[cfg(test)]
-mod tests;
-
 use crate::host::host;
 use omsi_launcher_lib as core;
-pub use omsi_launcher_lib::crash::{CRASH_TAIL_GAP, crash_of, disconnect_of};
+pub use omsi_launcher_lib::crash::{crash_of, disconnect_of, CRASH_TAIL_GAP};
 use serde::{Deserialize, Serialize};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Instant;
 
 /// Results of background work.
 pub enum Msg {
-    Content(
-        Result<
-            (
-                Vec<core::MapInfo>,
-                Vec<core::VehicleInfo>,
-                Vec<core::WeatherInfo>,
-            ),
-            String,
-        >,
-    ),
+    Content(Result<(Vec<core::MapInfo>, Vec<core::VehicleInfo>, Vec<core::WeatherInfo>), String>),
     /// The first reading of the content: the maps and weathers (quick to read), before the
     /// buses.
-    ContentEarly {
-        maps: Vec<core::MapInfo>,
-        weathers: Vec<core::WeatherInfo>,
-    },
+    ContentEarly { maps: Vec<core::MapInfo>, weathers: Vec<core::WeatherInfo> },
     /// The first reading of the content: the buses of the next few folders, how many
     /// folders are read and how many there are.
-    VehiclesRead {
-        batch: Vec<core::VehicleInfo>,
-        done: usize,
-        total: usize,
-    },
-    Lines {
-        map: String,
-        date: String,
-        lines: Result<Vec<core::LineInfo>, String>,
-    },
+    VehiclesRead { batch: Vec<core::VehicleInfo>, done: usize, total: usize },
+    Lines { map: String, date: String, lines: Result<Vec<core::LineInfo>, String> },
     Poll(Result<core::Poll, String>),
     Profile(Result<core::Profile, String>),
     Profiles(Vec<String>),
-    Ibis {
-        key: String,
-        info: Result<core::IbisInfo, String>,
-    },
+    Ibis { key: String, info: Result<core::IbisInfo, String> },
     Args(Result<Vec<String>, String>),
     Launched(Result<core::Launched, String>),
-    Stopped {
-        pid: u32,
-        result: Result<bool, String>,
-    },
-    LogTail {
-        pid: u32,
-        lines: Vec<String>,
-    },
+    Stopped { pid: u32, result: Result<bool, String> },
+    LogTail { pid: u32, lines: Vec<String> },
     Mods(Result<core::ModsStatus, String>),
     /// A mod switched on or off, or removed (its name), or why not.
-    ModChanged {
-        result: Result<String, String>,
-        done: &'static str,
-    },
+    ModChanged { result: Result<String, String>, done: &'static str },
     ModInfo(Result<core::install::SourceInfo, String>),
     Installed(Result<core::install::Progress, String>),
     Join(serde_json::Value),
-    Server {
-        address: String,
-        info: Result<omsi_net::ws::ServerInfo, String>,
-    },
+    Server { address: String, info: Result<omsi_net::ws::ServerInfo, String> },
     /// A background job stopped on an error of its own (a panic): whatever it was loading
     /// is not coming.
     Crashed(String),
@@ -90,85 +49,38 @@ pub enum Msg {
 pub struct ServerEntry {
     pub name: String,
     pub address: String,
-    pub protocol: JoinProto,
 }
 
 /// How the Multiplayer page joins a server.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum JoinProto {
-    /// Straight to the game port over UDP (gateway status still required).
+    /// The web gateway where the server answered, else UDP.
+    #[default]
+    Auto,
+    /// Straight to the game port over UDP (no status needed).
     Udp,
     /// Through the server's web gateway (a WebSocket).
     WebSocket,
-    /// UDP for bare addresses with an explicit game port, falling back to the discovered
-    /// WebSocket gateway; a port that answered status uses WebSocket immediately.
-    #[default]
-    #[serde(other)]
-    Auto,
 }
 
-/// Select the gameplay address only after a gateway has answered. A bare explicit
-/// port in Auto names the game port unless that exact HTTP endpoint answered status.
-fn server_join_address(
-    address: &str,
-    proto: JoinProto,
-    info: Option<&omsi_net::ws::ServerInfo>,
-) -> Result<(String, JoinProto), &'static str> {
-    let address = address.trim();
-    let is_web = omsi_net::ws::ws_url(address).is_some() || omsi_net::official::is_alias(address);
-    let explicit_port = address.rsplit_once(':').is_some_and(|(host, port)| {
-        !host.is_empty()
-            && (!host.contains(':') || (host.starts_with('[') && host.ends_with(']')))
-            && !host.contains('/')
-            && !host.contains(char::is_whitespace)
-            && !port.is_empty()
-            && port.bytes().all(|b| b.is_ascii_digit())
-            && port.parse::<u16>().is_ok()
-    });
-    let proto = match proto {
-        JoinProto::Auto
-            if !is_web
-                && explicit_port
-                && !info.is_some_and(|i| i.reached_at == format!("http://{address}")) =>
-        {
-            JoinProto::Udp
-        }
-        JoinProto::Auto => JoinProto::WebSocket,
-        p => p,
-    };
-    if proto == JoinProto::Udp && is_web {
-        return Err("UDP needs the game's address (host or host:port), not a web link");
-    }
-    let info =
-        info.ok_or("The server has not answered yet (is its address right? is it running?)")?;
-    let target = if proto == JoinProto::WebSocket && !is_web && !info.reached_at.is_empty() {
-        info.reached_at.clone()
-    } else {
-        address.to_string()
-    };
-    Ok((target, proto))
-}
-
-/// A code host's first responsive status endpoint, including its tunnel.
+/// A code host's status page (its gateway is the session's port + 10).
 fn host_status(code: &str) -> Result<omsi_net::ws::ServerInfo, String> {
-    omsi_net::ws::query_session(code)
+    let c = omsi_net::SessionCode::decode(code)?;
+    for a in c.addrs().into_iter().take(3) {
+        if let Ok(i) = omsi_net::ws::query(&format!("http://{}:{}", a.ip(), a.port().saturating_add(10)), false) {
+            return Ok(i);
+        }
+    }
+    match omsi_net::bridge::lookup_tunnel(c.session) {
+        Some(url) => omsi_net::ws::query(&url, false),
+        None => Err("the host did not answer".into()),
+    }
 }
 
 /// The list as saved, with the official server first when it is not in it.
 fn with_official(mut list: Vec<ServerEntry>) -> Vec<ServerEntry> {
-    if !list
-        .iter()
-        .any(|s| omsi_net::official::is_alias(&s.address))
-    {
-        list.insert(
-            0,
-            ServerEntry {
-                name: omsi_net::official::NAME.into(),
-                address: omsi_net::official::ALIAS.into(),
-                protocol: JoinProto::Auto,
-            },
-        );
+    if !list.iter().any(|s| omsi_net::official::is_alias(&s.address)) {
+        list.insert(0, ServerEntry { name: omsi_net::official::NAME.into(), address: omsi_net::official::ALIAS.into() });
     }
     list
 }
@@ -185,12 +97,8 @@ pub struct Choice {
     pub paint: String,
     /// The number plate the player typed for the bus (empty: as the content says).
     pub plate: String,
-    /// The fleet number picked from the bus's `[number]` list (empty: no selection yet).
+    /// The fleet number picked from the bus's `[number]` list (empty: its first).
     pub number: String,
-    /// The variables the player picked for this bus - its onboard computer (the IBIS unit or
-    /// ticket printer its repaints name), a door type: name to the value a paint gives it
-    /// (empty: the paint's own, `--setvar`, #4077).
-    pub setvars: std::collections::BTreeMap<String, String>,
     pub hof: String,
     /// The depot file was chosen by hand (else it follows the map and the date).
     pub hof_manual: bool,
@@ -199,7 +107,6 @@ pub struct Choice {
     /// the duty's first stop by road).
     pub entry: i32,
     pub line: Option<String>,
-    /// The launcher tour ID (legacy choices contain the displayed number).
     pub tour: Option<String>,
     pub free: bool,
     /// Minutes of the day.
@@ -217,16 +124,11 @@ pub struct Choice {
     pub passengers: bool,
     pub schedule: bool,
     pub autostart: bool,
-    pub comfortable_cabin_on_start: bool,
     /// Start on foot (no bus of one's own until one is placed).
     pub on_foot: bool,
     /// off, host, join
     pub lan_mode: String,
     pub lan_addr: String,
-    /// Discovered gateway to try if an Auto UDP join gets no answer.
-    pub lan_ws_fallback: Option<String>,
-    #[serde(default)]
-    pub session_buses: String,
     /// 2: `entry` may be -1 (automatic); older files had a fixed entry point there.
     pub version: u32,
 }
@@ -238,7 +140,6 @@ impl Default for Choice {
             paint: String::new(),
             plate: String::new(),
             number: String::new(),
-            setvars: Default::default(),
             hof: String::new(),
             hof_manual: false,
             map: String::new(),
@@ -257,12 +158,9 @@ impl Default for Choice {
             passengers: true,
             schedule: true,
             autostart: false,
-            comfortable_cabin_on_start: false,
             on_foot: false,
             lan_mode: "off".into(),
             lan_addr: String::new(),
-            lan_ws_fallback: None,
-            session_buses: String::new(),
             version: 2,
         }
     }
@@ -274,10 +172,7 @@ fn choice_path() -> std::path::PathBuf {
 
 impl Choice {
     pub fn load() -> Choice {
-        let c: Choice = std::fs::read_to_string(choice_path())
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default();
+        let c: Choice = std::fs::read_to_string(choice_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         Self::fresh(c)
     }
 
@@ -288,7 +183,6 @@ impl Choice {
         // the Drive page ("Leave Server" is only there for a server joined since the launch).
         if c.lan_mode == "join" {
             c.lan_mode = "off".into();
-            c.lan_ws_fallback = None;
         }
         if c.version < 2 {
             // the start was always the map's first entry point: now it is automatic
@@ -296,9 +190,7 @@ impl Choice {
             c.version = 2;
         }
         // (older launchers took a vehicle line of a broken ailists.cfg for the map's depot)
-        if c.hof.to_ascii_lowercase().contains(".bus")
-            || c.hof.to_ascii_lowercase().contains(".ovh")
-        {
+        if c.hof.to_ascii_lowercase().contains(".bus") || c.hof.to_ascii_lowercase().contains(".ovh") {
             c.hof.clear();
         }
         // a season chosen: the date in its phase, as the game will have it (older launchers
@@ -387,8 +279,7 @@ pub struct State {
     /// Multiplayer: the saved servers, what each said last (and when it was asked), and the
     /// one the Drive page is joined to now (its address).
     pub servers: Vec<ServerEntry>,
-    pub server_info:
-        std::collections::HashMap<String, (Instant, Result<omsi_net::ws::ServerInfo, String>)>,
+    pub server_info: std::collections::HashMap<String, (Instant, Result<omsi_net::ws::ServerInfo, String>)>,
     pub server_asked: std::collections::HashMap<String, Instant>,
     pub joined_server: Option<String>,
     tx: Sender<Msg>,
@@ -400,26 +291,12 @@ impl State {
         let (tx, rx) = channel();
         let config = core::load_config();
         let settings = core::get_settings().unwrap_or_else(|_| core::settings_from_text(None));
-        host().ui_language(
-            settings
-                .get("language")
-                .and_then(|x| x.as_str())
-                .unwrap_or("ENG"),
-        );
-        host().mt_enable(
-            settings
-                .get("machine_translation")
-                .and_then(|x| x.as_bool())
-                .unwrap_or(false),
-        );
+        host().ui_language(settings.get("language").and_then(|x| x.as_str()).unwrap_or("ENG"));
+        host().mt_enable(settings.get("machine_translation").and_then(|x| x.as_bool()).unwrap_or(false));
         let keybindings = core::get_keybindings().unwrap_or(serde_json::Value::Null);
         let mut choice = Choice::load();
         // (at the real time, a trip picked in an earlier session has most likely left)
-        if settings
-            .get("use_real_time")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false)
-        {
+        if settings.get("use_real_time").and_then(|v| v.as_bool()).unwrap_or(false) {
             choice.start_trip = None;
         }
         let mut s = State {
@@ -449,8 +326,7 @@ impl State {
             launch_hold: None,
             launched_pid: None,
             crash: None,
-            webview: (cfg!(windows) && std::env::var_os("OPENOMSI_NO_WEBVIEW").is_some())
-                .then(|| std::sync::Arc::new(std::sync::Mutex::new(String::new()))),
+            webview: (cfg!(windows) && std::env::var_os("OPENOMSI_NO_WEBVIEW").is_some()).then(|| std::sync::Arc::new(std::sync::Mutex::new(String::new()))),
             disconnected: None,
             jobs: Vec::new(),
             mods: None,
@@ -473,12 +349,7 @@ impl State {
             poll_t: 0.0,
             polling: false,
             second_armed: None,
-            servers: with_official(
-                std::fs::read(servers_path())
-                    .ok()
-                    .and_then(|b| serde_json::from_slice(&b).ok())
-                    .unwrap_or_default(),
-            ),
+            servers: with_official(std::fs::read(servers_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()),
             server_info: Default::default(),
             server_asked: Default::default(),
             joined_server: None,
@@ -502,16 +373,12 @@ impl State {
         if err {
             core::log_to_file(&format!("ERROR {t}"));
         }
-        self.status = (host().tr(&t), err, Instant::now());
+        self.status = (t, err, Instant::now());
     }
 
     /// A game is about to start, starting (not in the list of games yet) or running.
     pub fn in_game(&self) -> bool {
-        self.queued_launch.is_some()
-            || self
-                .launch_hold
-                .is_some_and(|t| t.elapsed().as_secs_f32() < 15.0)
-            || self.instances.iter().any(|i| i.running)
+        self.queued_launch.is_some() || self.launch_hold.is_some_and(|t| t.elapsed().as_secs_f32() < 15.0) || self.instances.iter().any(|i| i.running)
     }
 
     pub fn instances_ready(&self) -> bool {
@@ -552,16 +419,9 @@ impl State {
             let r = (|| -> anyhow::Result<_> {
                 let maps = core::list_maps()?;
                 let weathers = core::list_weather()?;
-                let _ = tx.send(Msg::ContentEarly {
-                    maps: maps.clone(),
-                    weathers: weathers.clone(),
-                });
+                let _ = tx.send(Msg::ContentEarly { maps: maps.clone(), weathers: weathers.clone() });
                 let vehicles = core::list_vehicles_progress(|batch, done, total| {
-                    let _ = tx.send(Msg::VehiclesRead {
-                        batch: batch.to_vec(),
-                        done,
-                        total,
-                    });
+                    let _ = tx.send(Msg::VehiclesRead { batch: batch.to_vec(), done, total });
                 })?;
                 Ok((maps, vehicles, weathers))
             })();
@@ -582,12 +442,8 @@ impl State {
     /// the first.
     fn pick_map(&mut self) {
         if !self.maps.iter().any(|m| m.file == self.choice.map) {
-            let last = core::omsi_options(std::path::Path::new(&self.config.root))
-                .and_then(|o| o.last_map);
-            if let Some(m) = last
-                .and_then(|l| self.maps.iter().find(|m| m.file.eq_ignore_ascii_case(&l)))
-                .or(self.maps.first())
-            {
+            let last = core::omsi_options(std::path::Path::new(&self.config.root)).and_then(|o| o.last_map);
+            if let Some(m) = last.and_then(|l| self.maps.iter().find(|m| m.file.eq_ignore_ascii_case(&l))).or(self.maps.first()) {
                 self.choice.map = m.file.clone();
                 self.choice.entry = -1;
             }
@@ -635,10 +491,7 @@ impl State {
         if self.ibis.as_ref().map(|i| i.0 == key).unwrap_or(false) {
             return;
         }
-        self.spawn(move || Msg::Ibis {
-            key,
-            info: core::ibis_info(&bus, &hof, &line, "", &[]).map_err(|e| format!("{e:#}")),
-        });
+        self.spawn(move || Msg::Ibis { key, info: core::ibis_info(&bus, &hof, &line).map_err(|e| format!("{e:#}")) });
     }
 
     pub fn load_args(&mut self) {
@@ -654,23 +507,13 @@ impl State {
     /// Switch the mod `id` on or off, in the background (its folders move).
     pub fn mod_toggle(&mut self, id: String, on: bool) {
         self.mod_busy = Some(id.clone());
-        self.spawn(move || Msg::ModChanged {
-            result: core::mod_set_enabled(&id, on).map_err(|e| format!("{e:#}")),
-            done: if on {
-                "The mod {name} is switched on"
-            } else {
-                "The mod {name} is switched off"
-            },
-        });
+        self.spawn(move || Msg::ModChanged { result: core::mod_set_enabled(&id, on).map_err(|e| format!("{e:#}")), done: if on { "switched on" } else { "switched off" } });
     }
 
     /// Delete the mod `id`, in the background.
     pub fn mod_remove(&mut self, id: String) {
         self.mod_busy = Some(id.clone());
-        self.spawn(move || Msg::ModChanged {
-            result: core::mod_remove(&id).map_err(|e| format!("{e:#}")),
-            done: "The mod {name} is deleted",
-        });
+        self.spawn(move || Msg::ModChanged { result: core::mod_remove(&id).map_err(|e| format!("{e:#}")), done: "deleted" });
     }
 
     pub fn check_join(&mut self) {
@@ -683,10 +526,7 @@ impl State {
         // the host's status (its buses): at the code's addresses, else through its tunnel
         if omsi_net::looks_like_code(&self.choice.lan_addr) {
             let code = self.choice.lan_addr.clone();
-            self.spawn(move || Msg::Server {
-                info: host_status(&code),
-                address: code,
-            });
+            self.spawn(move || Msg::Server { info: host_status(&code), address: code });
         }
     }
 
@@ -695,66 +535,53 @@ impl State {
         if self.choice.lan_mode != "join" {
             return None;
         }
-        let key = self
-            .joined_server
-            .clone()
-            .unwrap_or_else(|| self.choice.lan_addr.clone());
-        let list = self
-            .server_info
-            .get(&key)?
-            .1
-            .as_ref()
-            .ok()?
-            .vehicles
-            .clone();
+        let key = self.joined_server.clone().unwrap_or_else(|| self.choice.lan_addr.clone());
+        let list = self.server_info.get(&key)?.1.as_ref().ok()?.vehicles.clone();
         (!list.is_empty()).then_some(list)
     }
 
     /// Keep the server list on disk.
     pub fn save_servers(&self) {
         let _ = std::fs::create_dir_all(core::data_dir());
-        let _ = std::fs::write(
-            servers_path(),
-            serde_json::to_vec_pretty(&self.servers).unwrap_or_default(),
-        );
+        let _ = std::fs::write(servers_path(), serde_json::to_vec_pretty(&self.servers).unwrap_or_default());
     }
 
     /// Ask a server about itself (its status and icon), at most every `every` seconds.
     pub fn ask_server(&mut self, address: &str, every: f32) {
-        if self
-            .server_asked
-            .get(address)
-            .map(|t| t.elapsed().as_secs_f32() < every)
-            .unwrap_or(false)
-        {
+        if self.server_asked.get(address).map(|t| t.elapsed().as_secs_f32() < every).unwrap_or(false) {
             return;
         }
-        self.server_asked
-            .insert(address.to_string(), Instant::now());
+        self.server_asked.insert(address.to_string(), Instant::now());
         let a = address.to_string();
-        self.spawn(move || Msg::Server {
-            info: omsi_net::ws::query(&a, true),
-            address: a,
-        });
+        self.spawn(move || Msg::Server { info: omsi_net::ws::query(&a, true), address: a });
     }
 
     /// The Drive page joins `address`: the server's map is the map, the session is joined.
     /// `proto` says how: over UDP straight to the game port, over the server's web gateway
-    /// (a WebSocket), or `Auto` (UDP for bare game ports; WebSocket for responding web ports).
-    /// Every selection requires a successful gateway status response; Auto UDP keeps
-    /// that gateway as a fallback if the initial handshake gets no answer.
+    /// (a WebSocket), or `Auto` (the web gateway where the server answered, else UDP).
     pub fn join_server(&mut self, address: &str, proto: JoinProto) {
-        let info = self
-            .server_info
-            .get(address)
-            .cloned()
-            .and_then(|(_, r)| r.ok());
-        let auto = proto == JoinProto::Auto;
-        let (lan_addr, proto) = match server_join_address(address, proto, info.as_ref()) {
-            Ok(join) => join,
-            Err(message) => {
-                self.set_status(message, true);
-                return;
+        let info = self.server_info.get(address).cloned().and_then(|(_, r)| r.ok());
+        let is_web = omsi_net::ws::ws_url(address).is_some() || omsi_net::official::is_alias(address);
+        let proto = match (proto, &info) {
+            (JoinProto::Auto, Some(_)) => JoinProto::WebSocket,
+            (JoinProto::Auto, None) if !is_web => JoinProto::Udp,
+            (p, _) => p,
+        };
+        let lan_addr = match proto {
+            JoinProto::Udp => {
+                if is_web {
+                    self.set_status("UDP needs the game's address (host or host:port), not a web link", true);
+                    return;
+                }
+                address.to_string()
+            }
+            _ => {
+                let Some(info) = info.as_ref() else {
+                    self.set_status("The server has not answered yet (is its address right? is it running?)", true);
+                    return;
+                };
+                // (a server added by its bare address is joined where it answered: its web gateway)
+                if !is_web && !info.reached_at.is_empty() { info.reached_at.clone() } else { address.to_string() }
             }
         };
         if let Some(info) = info.as_ref() {
@@ -762,12 +589,7 @@ impl State {
             // (`lan_mods`), so this is a notice, not a refusal.
             // The Drive page needs a map of this installation chosen, so the choice stays
             // as it is then: `duty()` starts the game on the server's map anyway.
-            if !self.maps.is_empty()
-                && !self
-                    .maps
-                    .iter()
-                    .any(|m| m.file.eq_ignore_ascii_case(&info.map))
-            {
+            if !self.maps.is_empty() && !self.maps.iter().any(|m| m.file.eq_ignore_ascii_case(&info.map)) {
                 self.set_status(format!("The server plays {}, which is not installed here: it is fetched from the server on joining.", info.map), false);
             } else {
                 self.choice.map = info.map.clone();
@@ -775,35 +597,19 @@ impl State {
         }
         self.choice.lan_mode = "join".into();
         self.choice.lan_addr = lan_addr;
-        self.choice.lan_ws_fallback = info
-            .as_ref()
-            .filter(|_| auto && proto == JoinProto::Udp)
-            .map(|i| i.reached_at.clone())
-            .filter(|url| !url.is_empty());
         self.joined_server = Some(address.to_string());
-        let name = info
-            .as_ref()
-            .map(|i| i.name.clone())
-            .unwrap_or_else(|| address.to_string());
-        self.join = (
-            true,
-            core::i18n::tr("the server {name}").replace("{name}", &name),
-        );
+        let name = info.as_ref().map(|i| i.name.clone()).unwrap_or_else(|| address.to_string());
+        self.join = (true, format!("the server {name}"));
         self.join_checked = address.to_string();
         self.touched();
-        let joined = if proto == JoinProto::Udp {
-            "Joined {} over UDP - choose your bus and duty, then Start the duty"
-        } else {
-            "Joined {} - choose your bus and duty, then Start the duty"
-        };
-        self.set_status(joined.replace("{}", &name), false);
+        let how = if proto == JoinProto::Udp { " over UDP" } else { "" };
+        self.set_status(format!("Joined {name}{how} - choose your bus and duty, then Start the duty"), false);
     }
 
     /// Back to playing alone (the Drive page's "Leave Server").
     pub fn leave_server(&mut self) {
         self.joined_server = None;
         self.choice.lan_mode = "off".into();
-        self.choice.lan_ws_fallback = None;
         self.touched();
     }
 
@@ -816,46 +622,28 @@ impl State {
     }
 
     pub fn log_tail(&mut self, pid: u32) {
-        self.spawn(move || Msg::LogTail {
-            pid,
-            lines: core::log_tail(pid, 80).unwrap_or_default(),
-        });
+        self.spawn(move || Msg::LogTail { pid, lines: core::log_tail(pid, 80).unwrap_or_default() });
     }
 
     pub fn stop(&mut self, pid: u32) {
         self.stopping.insert(pid);
-        self.spawn(move || Msg::Stopped {
-            pid,
-            result: core::stop_instance(pid).map_err(|e| format!("{e:#}")),
-        });
+        self.spawn(move || Msg::Stopped { pid, result: core::stop_instance(pid).map_err(|e| format!("{e:#}")) });
     }
 
     pub fn install(&mut self, path: String) {
         let mode = ["auto", "extract", "inplace"][self.mod_mode.min(2)].to_string();
         self.mod_path = path.clone();
         let p2 = path.clone();
-        self.spawn(move || {
-            Msg::ModInfo(core::inspect_mod(std::path::Path::new(&p2)).map_err(|e| format!("{e:#}")))
-        });
-        self.spawn(move || {
-            Msg::Installed(
-                core::start_install(std::path::Path::new(&path), &mode)
-                    .map_err(|e| format!("{e:#}")),
-            )
-        });
+        self.spawn(move || Msg::ModInfo(core::inspect_mod(std::path::Path::new(&p2)).map_err(|e| format!("{e:#}"))));
+        self.spawn(move || Msg::Installed(core::start_install(std::path::Path::new(&path), &mode).map_err(|e| format!("{e:#}"))));
     }
 
     pub fn launch(&mut self) {
         if !self.save_pending_settings() {
             return;
         }
-        if !omsi_cfg::missing_original_essentials(std::path::Path::new(&self.config.root))
-            .is_empty()
-        {
-            self.set_status(
-                "A session needs the original OMSI 2: choose its folder under Setup first.",
-                true,
-            );
+        if !omsi_cfg::missing_original_essentials(std::path::Path::new(&self.config.root)).is_empty() {
+            self.set_status("A session needs the original OMSI 2: choose its folder under Setup first.", true);
             return;
         }
         let d = self.duty();
@@ -877,17 +665,8 @@ impl State {
         // on the map chosen here, and the players never met ("the host drives on X10 Berlin,
         // you on Berlin-Spandau"). A map not installed here comes with the host's mods.
         let host_map = (c.lan_mode == "join")
-            .then(|| {
-                self.joined_server
-                    .clone()
-                    .unwrap_or_else(|| c.lan_addr.clone())
-            })
-            .and_then(|k| {
-                self.server_info
-                    .get(&k)
-                    .and_then(|x| x.1.as_ref().ok())
-                    .map(|i| i.map.trim().replace('\\', "/"))
-            })
+            .then(|| self.joined_server.clone().unwrap_or_else(|| c.lan_addr.clone()))
+            .and_then(|k| self.server_info.get(&k).and_then(|x| x.1.as_ref().ok()).map(|i| i.map.trim().replace('\\', "/")))
             .filter(|m| m.to_ascii_lowercase().contains("maps/"));
         core::Duty {
             map: host_map.unwrap_or_else(|| c.map.clone()),
@@ -895,32 +674,11 @@ impl State {
             paint: Some(c.paint.clone()).filter(|p| !p.is_empty()),
             plate: Some(c.plate.clone()).filter(|p| !p.trim().is_empty()),
             number: Some(c.number.clone()).filter(|n| !n.trim().is_empty()),
-            setvars: Some(
-                c.setvars
-                    .iter()
-                    .filter(|(k, v)| !k.trim().is_empty() && !v.trim().is_empty())
-                    .map(|(k, v)| (k.clone(), v.clone()))
-                    .collect(),
-            )
-            .filter(|m: &std::collections::BTreeMap<String, String>| !m.is_empty()),
-            hof: Some(if c.hof_manual {
-                c.hof.clone()
-            } else {
-                self.default_hof()
-            })
-            .filter(|p| !p.is_empty()),
+            hof: Some(if c.hof_manual { c.hof.clone() } else { self.default_hof() }).filter(|p| !p.is_empty()),
             entry: Some(c.entry),
             line: if c.free { None } else { c.line.clone() },
-            tour: if c.free {
-                None
-            } else {
-                self.tour().map(|t| t.number.clone())
-            },
-            trip: if c.free {
-                None
-            } else {
-                self.picked_trip().map(|i| i.to_string())
-            },
+            tour: if c.free { None } else { c.tour.clone() },
+            trip: if c.free { None } else { self.picked_trip().map(|i| i.to_string()) },
             whole_tour: !c.free && self.picked_trip().is_some(),
             time: format!("{:02}:{:02}", c.time / 60, c.time % 60),
             date: Some(c.date.clone()),
@@ -929,54 +687,29 @@ impl State {
             passengers: Some(c.passengers),
             schedule: Some(c.schedule),
             autostart: Some(c.autostart),
-            comfortable_cabin_on_start: Some(c.comfortable_cabin_on_start),
             on_foot: Some(c.on_foot),
             profile: Some(self.config.profile.clone()).filter(|p| !p.is_empty()),
             lan: Some(lan),
-            lan_ws_fallback: c.lan_ws_fallback.clone().filter(|_| {
-                c.lan_mode == "join" && self.joined_server.as_deref() == Some(c.lan_addr.as_str())
-            }),
-            // The native launcher has no server-fleet consent dialog yet. Never
-            // silently authorize a download from this entry point.
-            allow_server_fleet: false,
-            session_buses: Some(c.session_buses.clone())
-                .filter(|b| c.lan_mode == "host" && !b.trim().is_empty())
-                .map(|b| b.trim().to_string()),
             lan_name: None,
-            season: Some(c.season.clone()).filter(|s| s != "auto").map(|s| {
-                super::season::launcher_choice(&s, &c.phase)
-                    .map(|x| x.word())
-                    .unwrap_or(s)
-            }),
+            season: Some(c.season.clone()).filter(|s| s != "auto").map(|s| super::season::launcher_choice(&s, &c.phase).map(|x| x.word()).unwrap_or(s)),
             tutorial: None,
             situation: None,
-            depot: None,
         }
     }
 
     /// The situations to continue on the chosen map: the last one and the save slots
     /// (looked up at most every two seconds: the page asks every frame).
     pub fn saved_situations(&mut self) -> &[core::SavedSituation] {
-        let fresh = self
-            .last_sit
-            .as_ref()
-            .is_some_and(|(m, _, t)| *m == self.choice.map && t.elapsed().as_secs_f32() < 2.0);
+        let fresh = self.last_sit.as_ref().is_some_and(|(m, _, t)| *m == self.choice.map && t.elapsed().as_secs_f32() < 2.0);
         if !fresh {
-            if self
-                .last_sit
-                .as_ref()
-                .is_some_and(|(m, _, _)| *m != self.choice.map)
-            {
+            if self.last_sit.as_ref().is_some_and(|(m, _, _)| *m != self.choice.map) {
                 self.save_pick = 0;
             }
             let list = core::saved_situations(&self.choice.map);
             self.save_pick = self.save_pick.min(list.len().saturating_sub(1));
             self.last_sit = Some((self.choice.map.clone(), list, std::time::Instant::now()));
         }
-        self.last_sit
-            .as_ref()
-            .map(|x| x.1.as_slice())
-            .unwrap_or(&[])
+        self.last_sit.as_ref().map(|x| x.1.as_slice()).unwrap_or(&[])
     }
 
     /// Whether a situation to continue lies on the chosen map.
@@ -991,11 +724,7 @@ impl State {
         }
         let pick = self.save_pick;
         let list = self.saved_situations();
-        let Some(file) = list
-            .get(pick)
-            .or_else(|| list.first())
-            .map(|s| s.file.clone())
-        else {
+        let Some(file) = list.get(pick).or_else(|| list.first()).map(|s| s.file.clone()) else {
             self.set_status("No situation left on this map yet", true);
             return;
         };
@@ -1044,7 +773,7 @@ impl State {
                 true
             }
             Err(e) => {
-                self.set_status(format!("Could not save settings ({e:#})"), true);
+                self.set_status(format!("Could not save settings: {e:#}"), true);
                 false
             }
         }
@@ -1057,38 +786,19 @@ impl State {
 
     /// Work done each frame: results of background work, the regular poll, saving.
     fn follow_clock(&mut self) {
-        let on = |k: &str| {
-            self.settings
-                .get(k)
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false)
-        };
-        let (time, date, year) = (
-            on("use_real_time"),
-            on("use_real_date"),
-            on("use_real_year"),
-        );
+        let on = |k: &str| self.settings.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+        let (time, date, year) = (on("use_real_time"), on("use_real_date"), on("use_real_year"));
         // (a season chosen sets the date: its phase's, see `season_chosen`)
         let date = date && self.choice.season == "auto";
         if !time && !date {
             return;
         }
-        let Some((y, mo, d, h, m)) = core::local_now() else {
-            return;
-        };
+        let Some((y, mo, d, h, m)) = core::local_now() else { return };
         if time {
             self.choice.time = h * 60 + m;
         }
         if date {
-            let y = if year {
-                y
-            } else {
-                self.choice
-                    .date
-                    .get(..4)
-                    .and_then(|x| x.parse().ok())
-                    .unwrap_or(y)
-            };
+            let y = if year { y } else { self.choice.date.get(..4).and_then(|x| x.parse().ok()).unwrap_or(y) };
             let today = format!("{y:04}-{mo:02}-{d:02}");
             if self.choice.date != today {
                 self.choice.date = today;
@@ -1132,8 +842,301 @@ impl State {
             self.check_join();
         }
         let now = Instant::now();
-        self.fresh
-            .retain(|_, t| now.duration_since(*t).as_secs() < 600);
+        self.fresh.retain(|_, t| now.duration_since(*t).as_secs() < 600);
+    }
+
+    fn handle(&mut self, m: Msg) {
+        match m {
+            Msg::Crashed(why) => {
+                log::error!("launcher: a background job stopped: {why}");
+                self.loading_content = false;
+                self.loading_lines = false;
+                self.set_status(format!("Reading the content stopped on an error: {why}"), true);
+            }
+            Msg::Server { address, info } => {
+                // the host of the code typed in: its map is the one the duty is chosen on
+                // (installed here: the line, tour and entry point of another map go)
+                if self.choice.lan_mode == "join" && self.joined_server.is_none() && address == self.choice.lan_addr {
+                    if let Ok(i) = &info {
+                        let theirs = i.map.trim().replace('\\', "/");
+                        if let Some((file, name)) = self.maps.iter().find(|m| m.file.eq_ignore_ascii_case(&theirs)).map(|m| (m.file.clone(), m.name.clone())) {
+                            if !self.choice.map.eq_ignore_ascii_case(&file) {
+                                self.choice.map = file;
+                                self.choice.line = None;
+                                self.choice.tour = None;
+                                self.choice.entry = 0;
+                                self.touched();
+                                self.set_status(format!("The host drives on {name}: that map is chosen"), false);
+                            }
+                        }
+                    }
+                }
+                self.server_info.insert(address, (Instant::now(), info));
+            }
+            Msg::ContentEarly { maps, weathers } => {
+                if !self.content_first {
+                    return;
+                }
+                host().mt_protect(&mut maps.iter().flat_map(|m| [m.name.as_str(), m.friendly.as_str()]));
+                host().mt_protect(&mut weathers.iter().map(|w| w.name.as_str()));
+                self.maps = maps;
+                self.weathers = weathers;
+                self.pick_map();
+                self.load_lines();
+                self.set_status(format!("{} maps - reading the buses...", self.maps.len()), false);
+            }
+            Msg::VehiclesRead { batch, done, total } => {
+                if !self.content_first {
+                    return;
+                }
+                host().mt_protect(&mut batch.iter().flat_map(|v| [v.name.as_str(), v.manufacturer.as_str(), v.type_name.as_str()]).chain(batch.iter().flat_map(|v| v.paints.iter().map(|p| p.as_str()))));
+                self.vehicles.extend(batch);
+                self.set_status(format!("{} maps, {} buses - reading the vehicle folders: {done} of {total}", self.maps.len(), self.vehicles.len()), false);
+            }
+            Msg::Content(Ok((maps, vehicles, weathers))) => {
+                // (names of things, not the interface: never machine-translated)
+                host().mt_protect(&mut maps.iter().flat_map(|m| [m.name.as_str(), m.friendly.as_str()]));
+                host().mt_protect(&mut vehicles.iter().flat_map(|v| [v.name.as_str(), v.manufacturer.as_str(), v.type_name.as_str()]).chain(vehicles.iter().flat_map(|v| v.paints.iter().map(|p| p.as_str()))));
+                host().mt_protect(&mut weathers.iter().map(|w| w.name.as_str()));
+                let known: std::collections::HashSet<String> = self.maps.iter().map(|m| m.file.clone()).chain(self.vehicles.iter().map(|v| v.file.clone())).chain(self.weathers.iter().map(|w| w.file.clone())).collect();
+                if !known.is_empty() {
+                    for f in maps.iter().map(|m| &m.file).chain(vehicles.iter().map(|v| &v.file)).chain(weathers.iter().map(|w| &w.file)) {
+                        if !known.contains(f) {
+                            self.fresh.insert(f.clone(), Instant::now());
+                        }
+                    }
+                }
+                self.set_status(format!("{} maps, {} buses, {} weathers", maps.len(), vehicles.len(), weathers.len()), false);
+                self.maps = maps;
+                self.vehicles = vehicles;
+                self.weathers = weathers;
+                self.loading_content = false;
+                // what was chosen last time, where it still exists
+                if !self.vehicles.iter().any(|v| v.file == self.choice.bus) {
+                    if let Some(v) = self.vehicles.first() {
+                        self.choice.bus = v.file.clone();
+                        self.choice.paint.clear();
+                        self.choice.hof = self.default_hof();
+                    }
+                }
+                self.pick_map();
+                // (the first reading asked for the lines with the maps already)
+                if !std::mem::take(&mut self.content_first) || self.lines_for != (self.choice.map.clone(), self.choice.date.clone()) {
+                    self.load_lines();
+                }
+                self.load_args();
+                self.load_ibis();
+                self.content_done();
+            }
+            Msg::Content(Err(e)) => {
+                self.loading_content = false;
+                self.content_first = false;
+                self.content_done();
+                if omsi_cfg::missing_original_essentials(std::path::Path::new(&self.config.root)).is_empty() {
+                    self.set_status(format!("{e}\nSet the OMSI 2 folder under Setup."), true);
+                } else {
+                    self.set_status(root_problem(&self.config.root), true);
+                }
+            }
+            Msg::Lines { map, date, lines } => {
+                if let Ok(ls) = lines.as_ref() {
+                    host().mt_protect(&mut ls.iter().flat_map(|l| l.termini.iter().map(|t| t.as_str()).chain([l.name.as_str()])).chain(ls.iter().flat_map(|l| l.tours.iter().map(|t| t.number.as_str()))));
+                }
+                if (map, date) != self.lines_for {
+                    return;
+                }
+                self.loading_lines = false;
+                match lines {
+                    Ok(l) => {
+                        self.lines = l;
+                        let mut note = String::new();
+                        if let Some(line) = self.choice.line.clone() {
+                            match self.lines.iter().find(|x| x.name == line) {
+                                None => {
+                                    note = format!(" - line {line} does not run on {}", self.choice.date);
+                                    self.choice.line = None;
+                                    self.choice.tour = None;
+                                }
+                                Some(l) => {
+                                    if let Some(t) = &self.choice.tour {
+                                        match l.tours.iter().find(|x| &x.number == t) {
+                                            None => self.choice.tour = None,
+                                            Some(t) if !t.runs => note = format!(" - tour {} of line {line} does not run that day ({})", t.number, t.days),
+                                            _ => {}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        self.set_status(format!("{} lines on {}{note}", self.lines.len(), self.choice.date), !note.is_empty());
+                    }
+                    Err(e) => {
+                        self.lines.clear();
+                        self.set_status(e, true);
+                    }
+                }
+                self.load_ibis();
+            }
+            Msg::Poll(r) => {
+                self.polling = false;
+                match r {
+                    Ok(p) => {
+                        for s in &p.started {
+                            core::log_to_file(&format!("inbox: installing {s}"));
+                        }
+                        if !p.started.is_empty() {
+                            self.set_status(format!("Installing from the Mods folder: {}", p.started.iter().map(|x| x.rsplit('/').next().unwrap_or(x)).collect::<Vec<_>>().join(", ")), false);
+                        }
+                        let mut installed = false;
+                        for j in &p.jobs {
+                            let was = self.jobs.iter().find(|x| x.id == j.id).map(|x| x.finished.is_some()).unwrap_or(false);
+                            if j.finished.is_some() && !was && self.stamp.is_some() {
+                                if j.state == "done" {
+                                    installed = true;
+                                    self.set_status(j.message.clone(), false);
+                                } else if j.state == "failed" {
+                                    self.set_status(format!("{}: {}", j.name, j.message), true);
+                                }
+                            }
+                        }
+                        self.jobs = p.jobs;
+                        // a game that was running and is not any more: did it end on an error?
+                        for old in self.instances.iter().filter(|i| i.running) {
+                            let still = p.instances.iter().any(|n| n.pid == old.pid && n.running);
+                            if !still && !self.stopping.contains(&old.pid) {
+                                if let Some(why) = disconnect_of(std::path::Path::new(&old.log)) {
+                                    core::log_to_file(&format!("game {} was sent away by its server: {why}", old.pid));
+                                    self.disconnected = Some(why);
+                                } else if let Some(c) = crash_of(std::path::Path::new(&old.log)) {
+                                    core::log_to_file(&format!("game {} ended on an error: {}", old.pid, c.0));
+                                    self.crash = Some(c);
+                                }
+                            }
+                        }
+                        self.instances = p.instances;
+                        // the game started from here is in the list: whether it runs is known
+                        // (one that ended at once left the launcher blank until the 15 s were out)
+                        if game_listed(self.launched_pid, &self.instances) {
+                            self.launch_hold = None;
+                            self.launched_pid = None;
+                        }
+                        for i in &self.instances {
+                            if !i.running {
+                                self.stopping.remove(&i.pid);
+                            }
+                        }
+                        // (while the lists are read the stamp moves by itself - the cache gains
+                        // the folders each bus depends on - and every poll started the whole
+                        // reading over on top of the one going: a big installation never
+                        // finished. A change then is taken up when the reading is done.)
+                        let changed = self.stamp.as_ref().map(|s| *s != p.stamp).unwrap_or(false);
+                        self.stamp = if self.loading_content { None } else { Some(p.stamp) };
+                        if changed || installed {
+                            if self.loading_content {
+                                self.reload_content = true;
+                            } else {
+                                self.load_content();
+                            }
+                            self.load_mods();
+                        }
+                        for pid in self.open_logs.clone() {
+                            self.log_tail(pid);
+                        }
+                    }
+                    Err(e) => core::log_to_file(&format!("poll: {e}")),
+                }
+            }
+            Msg::Profile(Ok(p)) => {
+                // A read started before another driver was selected must not put the
+                // old profile back on screen after deletion.
+                if p.name.eq_ignore_ascii_case(&self.config.profile) {
+                    self.profile = Some(p);
+                }
+            }
+            Msg::Profile(Err(e)) => {
+                self.profile = None;
+                core::log_to_file(&format!("profile: {e}"));
+            }
+            Msg::Profiles(p) => {
+                self.profiles = p;
+                if !self.profiles.contains(&self.config.profile) {
+                    self.config.profile = self.profiles.first().cloned().unwrap_or_default();
+                    self.profile = None;
+                    let _ = core::save_config(&self.config);
+                }
+                if !self.config.profile.is_empty() {
+                    self.load_profile();
+                }
+            }
+            Msg::Ibis { key, info } => self.ibis = Some((key, info)),
+            Msg::Args(r) => {
+                self.cmdline = match r {
+                    Ok(a) => format!("omsi {}", a.iter().map(|x| if x.contains(' ') { format!("\"{x}\"") } else { x.clone() }).collect::<Vec<_>>().join(" ")),
+                    Err(e) => e,
+                }
+            }
+            Msg::Launched(Ok(l)) => {
+                core::log_to_file(&format!("launched pid {} ({} other game(s) running): {}", l.pid, l.others, l.command));
+                self.launched_pid = Some(l.pid);
+                self.set_status(format!("Game started (process {}), log {}{}", l.pid, l.log, if l.others > 0 { format!(" - {} other game(s) keep running", l.others) } else { String::new() }), false);
+                self.poll_now();
+            }
+            Msg::Launched(Err(e)) => {
+                self.launch_hold = None;
+                self.set_status(e, true)
+            }
+            Msg::Stopped { pid, result } => {
+                self.stopping.remove(&pid);
+                match result {
+                    Ok(true) => self.set_status(format!("Game {pid} ended by itself."), false),
+                    Ok(false) => self.set_status(format!("Game {pid} did not end by itself and was killed - this run is not saved."), true),
+                    Err(e) => self.set_status(e, true),
+                }
+                self.poll_now();
+            }
+            Msg::LogTail { pid, lines } => {
+                self.logs.insert(pid, lines);
+            }
+            Msg::Mods(Ok(m)) => {
+                for c in &m.cleaned {
+                    core::log_to_file(&format!("cleanup: {c}"));
+                }
+                self.jobs = m.jobs.clone();
+                self.mods = Some(m);
+            }
+            Msg::Mods(Err(e)) => self.set_status(e, true),
+            Msg::ModChanged { result, done } => {
+                self.mod_busy = None;
+                match result {
+                    Ok(name) => self.set_status(format!("{name} {done}"), false),
+                    Err(e) => self.set_status(format!("Not done: {e}"), true),
+                }
+                // (the lists without it, or with it again)
+                self.load_mods();
+                self.load_content();
+            }
+            Msg::ModInfo(r) => {
+                if let Ok(i) = &r {
+                    // a big archive that does not fit is used in place
+                    if !i.fits && i.in_place_ok && self.mod_mode == 1 {
+                        self.mod_mode = 2;
+                    }
+                }
+                self.mod_info = Some(r);
+            }
+            Msg::Installed(Ok(j)) => {
+                core::log_to_file(&format!("install started: {}", j.source));
+                self.jobs.retain(|x| x.id != j.id);
+                self.jobs.insert(0, j);
+                self.poll_now();
+            }
+            Msg::Installed(Err(e)) => self.set_status(e, true),
+            Msg::Join(v) => {
+                let ok = v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false);
+                let text = v.get("text").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                self.join = (ok, text);
+            }
+        }
     }
 
     // --- helpers for the pages -------------------------------------------------------------
@@ -1150,7 +1153,17 @@ impl State {
     }
     pub fn tour(&self) -> Option<&core::TourInfo> {
         let t = self.choice.tour.as_ref()?;
-        self.line()?.tour(t)
+        self.line()?.tours.iter().find(|x| &x.number == t)
+    }
+
+    /// The depot file a bus uses on the chosen map: the map's own when the bus has it (or
+    /// has none: the game borrows it), else the bus's first.
+    /// The depot file for the chosen bus: the one the map's own buses use on the chosen date
+    /// (the chrono scenarios change it: Berlin's 1994 depot has line 137 where 1986's had
+    /// 92), which the bus has, else its first.
+    pub fn default_hof(&self) -> String {
+        let line = if self.choice.free { None } else { self.choice.line.as_deref() };
+        core::default_hof(self.map(), self.bus(), &self.choice.date, line)
     }
 
     pub fn select_bus(&mut self, file: &str) {
@@ -1159,15 +1172,9 @@ impl State {
         }
         self.choice.bus = file.to_string();
         self.choice.paint.clear();
-        self.choice.number = self.random_bus_number();
-        self.choice.setvars.clear();
+        self.choice.number.clear();
         // (a hand-picked depot file stays when the new bus has one of that name)
-        let keep = self.choice.hof_manual
-            && self.bus().is_some_and(|v| {
-                v.hofs
-                    .iter()
-                    .any(|h| h.eq_ignore_ascii_case(&self.choice.hof))
-            });
+        let keep = self.choice.hof_manual && self.bus().is_some_and(|v| v.hofs.iter().any(|h| h.eq_ignore_ascii_case(&self.choice.hof)));
         if !keep {
             self.choice.hof_manual = false;
             self.choice.hof = self.default_hof();
@@ -1194,12 +1201,7 @@ impl State {
         if self.choice.season != "auto" {
             return &self.choice.season;
         }
-        let m: u32 = self
-            .choice
-            .date
-            .get(5..7)
-            .and_then(|x| x.parse().ok())
-            .unwrap_or(5);
+        let m: u32 = self.choice.date.get(5..7).and_then(|x| x.parse().ok()).unwrap_or(5);
         match m {
             12 | 1 | 2 => "winter",
             3..=5 => "spring",
@@ -1236,37 +1238,26 @@ impl State {
     }
 
     pub fn picked_trip(&self) -> Option<usize> {
-        picked_trip_of(&self.choice)
+        let (line, tour, index, time) = self.choice.start_trip.as_ref()?;
+        // (at the real time the clock moves on, and the trip picked stays: the bus waits for it)
+        (self.choice.line.as_ref() == Some(line) && self.choice.tour.as_ref() == Some(tour) && (*time == self.choice.time || self.real_time())).then_some(*index)
     }
 
     /// The start time follows the computer's clock (`use_real_time`).
     pub fn real_time(&self) -> bool {
-        self.settings
-            .get("use_real_time")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false)
+        self.settings.get("use_real_time").and_then(|v| v.as_bool()).unwrap_or(false)
     }
 
     /// Start the tour at trip `index` (leaving at `departure`): at its departure, or at the
     /// real time, which then stays and the bus waits for the trip.
     pub fn pick_trip(&mut self, index: usize, departure: f64) {
-        let (Some(line), Some(tour)) = (self.choice.line.clone(), self.choice.tour.clone()) else {
-            return;
-        };
+        let (Some(line), Some(tour)) = (self.choice.line.clone(), self.choice.tour.clone()) else { return };
         if !self.real_time() {
             self.choice.time = (departure / 60.0).floor() as i32;
         }
         self.choice.start_trip = Some((line, tour, index, self.choice.time));
         self.touched();
     }
-}
-
-/// The trip picked to start the duty with: kept while its line and tour stay chosen. The start
-/// time may move a few minutes earlier so the driver can board and set up (#4334); the fourth
-/// field of `start_trip` is only the time the trip was picked at, not a condition.
-fn picked_trip_of(c: &Choice) -> Option<usize> {
-    let (line, tour, index, _) = c.start_trip.as_ref()?;
-    (c.line.as_ref() == Some(line) && c.tour.as_ref() == Some(tour)).then_some(*index)
 }
 
 /// Whether the game started from here (its process `pid`) is in a list of games.
@@ -1276,14 +1267,7 @@ fn game_listed(pid: Option<u32>, instances: &[core::Instance]) -> bool {
 
 /// The trip a tour starts with at `now`, shared by the route preview and the launch choice.
 pub(super) fn trip_index_at(tour: &core::TourInfo, now: f64) -> Option<usize> {
-    tour.trips
-        .iter()
-        .position(|x| x.departure >= now - 120.0)
-        .or(if tour.trips.is_empty() {
-            None
-        } else {
-            Some(tour.trips.len() - 1)
-        })
+    tour.trips.iter().position(|x| x.departure >= now - 120.0).or(if tour.trips.is_empty() { None } else { Some(tour.trips.len() - 1) })
 }
 
 pub fn hhmm(seconds: f64) -> String {
@@ -1303,9 +1287,7 @@ pub fn fmt_bytes(b: u64) -> String {
 }
 
 pub fn short_map(m: &str) -> String {
-    m.trim_start_matches("maps/")
-        .trim_end_matches("/global.cfg")
-        .to_string()
+    m.trim_start_matches("maps/").trim_end_matches("/global.cfg").to_string()
 }
 
 /// Why `root` is not an OMSI 2 to play on, said so that the player knows what to choose.
@@ -1316,34 +1298,61 @@ pub fn root_problem(root: &str) -> String {
     if root.is_empty() {
         "The original OMSI 2 was not found automatically: choose its folder (the one with Omsi.exe, maps and Vehicles in it) under Setup and press Save.".to_string()
     } else if !p.exists() {
-        format!(
-            "The folder {root} does not exist: choose the folder of the original OMSI 2 (with Omsi.exe, maps and Vehicles in it) under Setup."
-        )
-    } else if missing.iter().any(|m| m.contains("content folder"))
-        || p.join("openomsi.exe").exists()
-        || p.join("openomsi").is_file()
-    {
-        format!(
-            "The folder {root} is openOMSI's own folder, not OMSI 2's: choose the folder of the original game (with Omsi.exe in it) under Setup."
-        )
+        format!("{root} does not exist: choose the folder of the original OMSI 2 (with Omsi.exe, maps and Vehicles in it) under Setup.")
+    } else if missing.iter().any(|m| m.contains("content folder")) || p.join("openomsi.exe").exists() || p.join("openomsi").is_file() {
+        format!("{root} is openOMSI's own folder, not OMSI 2's: choose the folder of the original game (with Omsi.exe in it) under Setup.")
     } else if missing.is_empty() {
         String::new()
     } else {
-        format!(
-            "The folder {root} is not a complete OMSI 2 - it lacks {}. openOMSI plays on the original's stock content: choose the folder of a complete installation under Setup.",
-            missing
-                .iter()
-                .take(3)
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
+        format!("{root} is not a complete OMSI 2 - it lacks {}. openOMSI plays on the original's stock content: choose the folder of a complete installation under Setup.", missing.iter().take(3).cloned().collect::<Vec<_>>().join(", "))
     }
 }
+
 #[cfg(test)]
-mod choice_tests;
+mod choice_tests {
+    /// `launcher-duty.json` from before the number plate field: the missing key falls back to
+    /// the default (no plate), and a typed plate survives a round trip.
+    #[test]
+    fn a_remembered_join_is_not_resumed_at_launch() {
+        let saved: super::Choice = serde_json::from_str(r#"{"lan_mode":"join","lan_addr":"main.example.org"}"#).unwrap();
+        assert_eq!(saved.lan_mode, "join");
+        assert_eq!(super::Choice::fresh(saved).lan_mode, "off");
+        let host: super::Choice = serde_json::from_str(r#"{"lan_mode":"host"}"#).unwrap();
+        assert_eq!(super::Choice::fresh(host).lan_mode, "host");
+    }
+
+    #[test]
+    fn an_old_duty_file_loads_and_a_typed_plate_is_kept() {
+        let old: super::Choice = serde_json::from_str(r#"{"bus":"Vehicles/x.bus","map":"maps/x/global.cfg"}"#).unwrap();
+        assert_eq!(old.plate, "");
+        let mut c = super::Choice::default();
+        c.plate = "B-AB 1234".into();
+        let back: super::Choice = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(back.plate, "B-AB 1234");
+    }
+}
+
 #[cfg(test)]
-mod launch_tests;
+mod launch_tests {
+    use omsi_launcher_lib::Instance;
+
+    fn game(pid: u32, running: bool) -> Instance {
+        Instance { pid, running, ..Default::default() }
+    }
+
+    /// The wait after Start ends with the first list of games that has the one started,
+    /// running or ended already - a game that died at once left the launcher blank for the
+    /// whole 15 seconds.
+    #[test]
+    fn the_wait_after_start_ends_once_the_game_is_listed() {
+        // (a list asked for before the game was started)
+        assert!(!super::game_listed(Some(7), &[game(3, true)]));
+        assert!(super::game_listed(Some(7), &[game(3, true), game(7, true)]));
+        assert!(super::game_listed(Some(7), &[game(7, false)]));
+        // (Start pressed, the game not started yet)
+        assert!(!super::game_listed(None, &[game(7, true)]));
+    }
+}
 
 fn read_settings_file() -> Option<String> {
     std::fs::read_to_string(core::data_dir().join("settings.cfg")).ok()

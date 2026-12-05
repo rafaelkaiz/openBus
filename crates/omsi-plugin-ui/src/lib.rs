@@ -20,18 +20,26 @@ use hashbrown::HashMap;
 use omsi_plugin::ui::{self as pui, Align, Element, Kind, Panel, Rgba, RowAlign, Toast, UiState};
 use omsi_render::{Renderer, Scene, TextureId};
 use omsi_ui::paint::Align as TextAlign;
-use omsi_ui::theme::Palette;
 use omsi_ui::{Atlas, Color, Draw, Fonts, Gpu, Layer, Painter, Rect, Vertex, Weight};
 
 pub mod input;
-mod nav;
-pub use nav::{Docked, DockedMap};
-mod look;
 #[cfg(test)]
 mod preview;
-mod square;
 mod widgets;
-use look::*;
+
+// --- the game's look: the notifications' card, the menus' amber accent ------------------
+
+const CARD: Color = Color::rgba(14, 16, 20, 225.0 / 255.0);
+const INK: Color = Color::rgba(236, 236, 236, 1.0);
+const DARK_INK: Color = Color::rgba(18, 14, 8, 1.0);
+const ACCENT: Color = Color::rgba(232, 160, 48, 1.0);
+// (solid greys, the menus' own: the pipeline blends in linear light, where a tenth of white
+// over the dark card came out a light grey)
+const TRACK: Color = Color::rgba(62, 62, 62, 1.0);
+const DIVIDER: Color = Color::rgba(52, 52, 52, 1.0);
+const BUTTON: Color = Color::rgba(44, 44, 44, 1.0);
+const TILE: Color = Color::rgba(46, 48, 54, 0.6);
+const SHADOW: Color = Color::rgba(0, 0, 0, 0.35);
 
 /// A text line's height, times its size.
 pub const LINE: f32 = 1.3;
@@ -50,7 +58,6 @@ const TILE_PAD: f32 = 6.0;
 const TILE_ICON: f32 = 22.0;
 const TILE_GAP: f32 = 4.0;
 const TILE_R: f32 = 8.0;
-/// A tile of its icon alone (OMSI 2's quick menu): a square this wide, the icon half of it.
 /// A bar in a row that does not grow.
 const BAR_W: f32 = 60.0;
 const STRIPE: f32 = 4.0;
@@ -87,12 +94,12 @@ fn lit(c: Color) -> Color {
 }
 
 /// Dark ink on a light fill, light ink on a dark one.
-fn ink_on(fill: Color, colors: ThemeColors) -> Color {
+fn ink_on(fill: Color) -> Color {
     let [r, g, b, _] = fill.0;
     if 0.299 * r + 0.587 * g + 0.114 * b > 0.6 {
-        colors.dark_ink
+        DARK_INK
     } else {
-        colors.ink
+        INK
     }
 }
 
@@ -109,11 +116,6 @@ pub struct Laid {
     pub items: Vec<Item>,
     /// The clickable parts, in the order they are drawn (the last one under the mouse wins).
     pub hits: Vec<Hit>,
-    /// Drawn without a shadow round it (a panel in the navigator's board).
-    pub flat: bool,
-    /// Where its first `map` element is, and whether the navigator's cards go over it: the
-    /// navigator draws its map there under a panel that fills its frame.
-    pub map: Option<(Rect, bool)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -144,21 +146,10 @@ pub enum Item {
         color: Color,
     },
     /// A picture of the plugin's folder (`widgets`).
-    Image {
-        r: Rect,
-        path: std::path::PathBuf,
-    },
-    Line {
-        a: Vec2,
-        b: Vec2,
-        w: f32,
-        color: Color,
-    },
+    Image { r: Rect, path: std::path::PathBuf },
+    Line { a: Vec2, b: Vec2, w: f32, color: Color },
     /// A convex shape (a chart's fill).
-    Poly {
-        pts: Vec<Vec2>,
-        color: Color,
-    },
+    Poly { pts: Vec<Vec2>, color: Color },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -180,7 +171,6 @@ pub enum HitKind {
 struct Layout<'a> {
     fonts: &'a Fonts,
     out: Laid,
-    colors: ThemeColors,
     /// The text field being typed into (it shows the caret).
     typing: Option<&'a str>,
 }
@@ -300,15 +290,15 @@ impl Layout<'_> {
                     + gap * children.len().saturating_sub(1) as f32
             }
             Kind::Bar { .. } => BAR_W,
-            Kind::Badge {
-                text, weight: wt, ..
-            } => (self.width(text, BADGE_PX, weight(*wt)) + 2.0 * BADGE_PAD).ceil(),
+            Kind::Badge { text, .. } => {
+                (self.width(text, BADGE_PX, Weight::Medium) + 2.0 * BADGE_PAD).ceil()
+            }
             Kind::Divider => 1.0,
             Kind::Space { size } => *size,
             Kind::Button { text, icon } => {
                 (self.button_content(text, icon) + 2.0 * BUTTON_PAD).ceil()
             }
-            Kind::Tile { text, .. } if !text.is_empty() => {
+            Kind::Tile { text, .. } => {
                 (self.width(text, TILE_PX, Weight::Medium).max(TILE_ICON) + 2.0 * TILE_PAD).ceil()
             }
             _ => self.widget_natural(e),
@@ -372,7 +362,7 @@ impl Layout<'_> {
             Kind::Bar { height, .. } => *height,
             Kind::Badge { .. } => BADGE_H,
             Kind::Button { .. } => BUTTON_H,
-            Kind::Tile { text, .. } if !text.is_empty() => TILE_H,
+            Kind::Tile { .. } => TILE_H,
             Kind::Divider => {
                 if in_row {
                     0.0
@@ -441,7 +431,7 @@ impl Layout<'_> {
                 let lines = self.lines(e, r.w);
                 let lh = size * LINE;
                 let top = r.y + (r.h - lh * lines.len() as f32) * 0.5;
-                let c = e.color.map(color).unwrap_or(self.colors.ink);
+                let c = e.color.map(color).unwrap_or(INK);
                 for (k, line) in lines.into_iter().enumerate() {
                     let lw = self.width(&line, *size, wt);
                     let x = match align {
@@ -458,7 +448,7 @@ impl Layout<'_> {
                     name: name.clone(),
                     center: Vec2::new(r.x + size * 0.5, r.y + r.h * 0.5),
                     size: *size,
-                    color: e.color.map(color).unwrap_or(self.colors.ink),
+                    color: e.color.map(color).unwrap_or(INK),
                 });
             }
             Kind::Row {
@@ -493,32 +483,42 @@ impl Layout<'_> {
                 value,
                 height,
                 background,
-                segments,
             } => {
                 let track = Rect::new(r.x, r.y + (r.h - height) * 0.5, r.w, *height);
                 self.rounded(
                     track,
                     height * 0.5,
-                    background.map(color).unwrap_or(self.colors.track),
+                    background.map(color).unwrap_or(TRACK),
                     None,
                 );
-                if !self.bar_parts(track, segments) && *value > 0.0 {
+                if *value > 0.0 {
                     let fill = (r.w * value).max(*height).min(r.w);
                     self.rounded(
                         Rect::new(track.x, track.y, fill, *height),
                         height * 0.5,
-                        e.color.map(color).unwrap_or(self.colors.accent),
+                        e.color.map(color).unwrap_or(ACCENT),
                         None,
                     );
                 }
             }
-            Kind::Badge {
-                text,
-                text_color,
-                weight: wt,
-            } => self.badge(e, r, text, *text_color, weight(*wt)),
+            Kind::Badge { text, text_color } => {
+                let w = self.natural(e).min(r.w);
+                let b = Rect::new(r.x, r.y + (r.h - BADGE_H) * 0.5, w, BADGE_H);
+                let fill = e.color.map(color).unwrap_or(ACCENT);
+                self.rounded(b, BADGE_H * 0.5, fill, None);
+                let t = self.fit(text, BADGE_PX, Weight::Medium, w - 2.0 * BADGE_PAD);
+                let tw = self.width(&t, BADGE_PX, Weight::Medium);
+                let y = self.baseline(b.y, b.h, BADGE_PX, Weight::Medium);
+                self.text(
+                    t,
+                    BADGE_PX,
+                    Weight::Medium,
+                    Vec2::new(b.x + (b.w - tw) * 0.5, y),
+                    text_color.map(color).unwrap_or(ink_on(fill)),
+                );
+            }
             Kind::Divider => {
-                let c = e.color.map(color).unwrap_or(self.colors.divider);
+                let c = e.color.map(color).unwrap_or(DIVIDER);
                 let line = if in_row {
                     Rect::new(r.x + r.w * 0.5 - 0.5, r.y, 1.0, r.h)
                 } else {
@@ -535,14 +535,10 @@ impl Layout<'_> {
                     element: e.id.clone(),
                     kind: HitKind::Click,
                 });
-                let fill = e.color.map(color).unwrap_or(self.colors.button);
+                let fill = e.color.map(color).unwrap_or(BUTTON);
                 self.rounded(b, BUTTON_R, fill, Some(hit));
                 // (on the see-through default the card's own light ink; on a colour, what reads on it)
-                let ink = if e.color.is_some() {
-                    ink_on(fill, self.colors)
-                } else {
-                    self.colors.ink
-                };
+                let ink = if e.color.is_some() { ink_on(fill) } else { INK };
                 let room = (b.w - 2.0 * BUTTON_PAD).max(0.0);
                 let icon_w = if icon.is_some() {
                     BUTTON_ICON + if text.is_empty() { 0.0 } else { 6.0 }
@@ -563,7 +559,7 @@ impl Layout<'_> {
                 let y = self.baseline(b.y, b.h, BUTTON_PX, Weight::Medium);
                 self.text(t, BUTTON_PX, Weight::Medium, Vec2::new(x + icon_w, y), ink);
             }
-            Kind::Tile { text, icon, .. } if !text.is_empty() => self.tile(e, r, text, icon),
+            Kind::Tile { text, icon } => self.tile(e, r, text, icon),
             _ => self.widget_emit(e, r),
         }
     }
@@ -578,11 +574,11 @@ impl Layout<'_> {
             element: e.id.clone(),
             kind: HitKind::Click,
         });
-        let fill = e.color.map(color).unwrap_or(self.colors.tile);
+        let fill = e.color.map(color).unwrap_or(TILE);
         self.rounded(b, TILE_R, fill, Some(hit));
         let (ink, mark) = match e.color {
-            Some(_) => (ink_on(fill, self.colors), ink_on(fill, self.colors)),
-            None => (self.colors.ink, self.colors.accent),
+            Some(_) => (ink_on(fill), ink_on(fill)),
+            None => (INK, ACCENT),
         };
         let room = (b.w - 2.0 * TILE_PAD).max(1.0);
         let widest = text
@@ -629,29 +625,14 @@ impl Layout<'_> {
 /// Lay a panel out: its size, what it is drawn from and where it takes clicks.
 /// `backdrop`: the opacity setting's strength for the game's own card colour (`ui::backdrop`).
 pub fn layout(p: &Panel, fonts: &Fonts, backdrop: f32) -> Laid {
-    layout_with_theme(p, fonts, backdrop, omsi_ui::theme::th())
-}
-
-fn layout_with_theme(p: &Panel, fonts: &Fonts, backdrop: f32, pal: Palette) -> Laid {
-    layout_typing_with_theme(p, fonts, backdrop, None, pal)
+    layout_typing(p, fonts, backdrop, None)
 }
 
 /// [`layout`], with the caret in the text field `typing` (the field's id).
 pub fn layout_typing(p: &Panel, fonts: &Fonts, backdrop: f32, typing: Option<&str>) -> Laid {
-    layout_typing_with_theme(p, fonts, backdrop, typing, omsi_ui::theme::th())
-}
-
-fn layout_typing_with_theme(
-    p: &Panel,
-    fonts: &Fonts,
-    backdrop: f32,
-    typing: Option<&str>,
-    pal: Palette,
-) -> Laid {
     let mut l = Layout {
         fonts,
         out: Laid::default(),
-        colors: ThemeColors::of(pal),
         typing,
     };
     let stripe = if p.accent.is_some() { STRIPE } else { 0.0 };
@@ -683,7 +664,7 @@ fn layout_typing_with_theme(
     out.background = p
         .background
         .map(color)
-        .unwrap_or(l.colors.card.alpha(backdrop.min(1.0 / l.colors.card.0[3])));
+        .unwrap_or(CARD.alpha(backdrop.min(1.0 / CARD.0[3])));
     out.accent = p.accent.map(color);
     out
 }
@@ -691,19 +672,7 @@ fn layout_typing_with_theme(
 /// A notification as a panel: the stripe in its colour, the icon and the title in a row
 /// above the text.
 pub fn toast_panel(t: &Toast) -> Panel {
-    toast_panel_with_theme(t, omsi_ui::theme::th())
-}
-
-fn toast_panel_with_theme(t: &Toast, pal: Palette) -> Panel {
-    let accent = t.color.unwrap_or_else(|| {
-        let [r, g, b, a] = ThemeColors::of(pal).accent.0;
-        Rgba([
-            (r * 255.0 + 0.5) as u8,
-            (g * 255.0 + 0.5) as u8,
-            (b * 255.0 + 0.5) as u8,
-            (a * 255.0 + 0.5) as u8,
-        ])
-    });
+    let accent = t.color.unwrap_or(Rgba([232, 160, 48, 255]));
     let element = |kind: Kind, grow: bool, c: Option<Rgba>| Element {
         id: None,
         color: c,
@@ -776,8 +745,6 @@ fn toast_panel_with_theme(t: &Toast, pal: Palette) -> Panel {
         visible: true,
         clickable: false,
         draggable: false,
-        grab: false,
-        frame: false,
         children,
     }
 }
@@ -791,24 +758,6 @@ pub fn place(p: &Panel, w: f32, h: f32, screen: Vec2) -> Vec2 {
         at.clamp(0.0, (room - size).max(0.0))
     };
     Vec2::new(along(ax, w, screen.x, p.x), along(ay, h, screen.y, p.y))
-}
-
-/// A card cut off at the height `h` (its own pixels): what lies below is not drawn - the
-/// card's texture ends there - and takes no click. (The hits keep their places in the list:
-/// the shapes they light refer to them by it.)
-fn cut(l: &mut Laid, h: f32) {
-    if l.h <= h {
-        return;
-    }
-    l.h = h;
-    for x in &mut l.hits {
-        x.r.h = (h - x.r.y).clamp(0.0, x.r.h);
-    }
-    // (the map too: as much of it as there is room for, none below the cut)
-    if let Some((r, _)) = l.map.as_mut() {
-        r.h = (h - r.y).clamp(0.0, r.h);
-    }
-    l.map = l.map.filter(|(r, _)| r.h > 0.0);
 }
 
 /// The hit under `p` (card pixels): the last one drawn there.
@@ -862,14 +811,12 @@ pub fn draw_card(
         }
     };
     let n = p.len();
-    if !laid.flat {
-        p.shadow(
-            Rect::new(card.x, card.y + 2.0, card.w, card.h),
-            laid.radius,
-            SHADOW_BLUR,
-            SHADOW,
-        );
-    }
+    p.shadow(
+        Rect::new(card.x, card.y + 2.0, card.w, card.h),
+        laid.radius,
+        SHADOW_BLUR,
+        SHADOW,
+    );
     put(&p, n, 0, 0);
     let n = p.len();
     p.rect(card, laid.background);
@@ -935,18 +882,8 @@ pub fn draw_card(
             }
             Item::Image { r, path } => {
                 if let Some(tex) = images.get(gpu, device, queue, path) {
-                    let s = omsi_ui::Sprite {
-                        uv: [0.0, 0.0, 1.0, 1.0],
-                        w: r.w,
-                        h: r.h,
-                        ascent: 0.0,
-                    };
-                    p.sprite(
-                        s,
-                        Vec2::new(r.x, r.y) + at,
-                        Vec2::new(r.w, r.h),
-                        Color::WHITE,
-                    );
+                    let s = omsi_ui::Sprite { uv: [0.0, 0.0, 1.0, 1.0], w: r.w, h: r.h, ascent: 0.0 };
+                    p.sprite(s, Vec2::new(r.x, r.y) + at, Vec2::new(r.w, r.h), Color::WHITE);
                     put(&p, n, 1, tex);
                 }
             }
@@ -986,7 +923,6 @@ struct Card {
     revision: u64,
     scale: f32,
     backdrop: f32,
-    pal: Palette,
     laid: Laid,
     tex: Option<(TextureId, u32, u32)>,
     /// The hit lit when it was drawn (None: to be drawn).
@@ -996,10 +932,6 @@ struct Card {
     /// A notification's place in the stack (logical), eased.
     y: Option<f32>,
     seen: u64,
-    /// The height it came to before it was cut off to fit the navigator's board, and the
-    /// room there it was cut off to (infinite for a card of its own).
-    full_h: f32,
-    room: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1021,29 +953,8 @@ pub struct PanelsFrame {
     pub dt: f32,
     /// `ui::backdrop` of the opacity setting.
     pub backdrop: f32,
-    /// The palette in force (`omsi_ui::theme::th`): openOMSI's dark or light look, a
-    /// theme's over it.
-    pub palette: Palette,
     /// The navigator's panel (physical x0, y0, x1, y1), which the notifications stay clear of.
     pub navigator: Option<[f32; 4]>,
-    /// The navigator's board, where the panel with `anchor = "navigator"` goes (None: the
-    /// navigator shows none).
-    pub dock: Option<Dock>,
-}
-
-/// The navigator's board under its map.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Dock {
-    /// Its width and the most height it may take (physical pixels).
-    pub width: f32,
-    pub room: f32,
-    /// The navigator's scale: physical pixels per point of it (the panel is laid out in those).
-    pub scale: f32,
-    /// Its top left on the window (physical pixels), once the navigator made room for the
-    /// panel ([`PluginPanels::docked`]); None until then.
-    pub at: Option<Vec2>,
-    /// It is the navigator's whole frame, for a panel with `frame = true`.
-    pub frame: bool,
 }
 
 /// The plugins' panels on the screen.
@@ -1062,12 +973,6 @@ pub struct PluginPanels {
     pub drag: Option<input::Drag>,
     /// The field typed into when the cards were last laid out.
     typing: Option<(u64, String, String)>,
-    /// The panel for the navigator (`anchor = "navigator"`) as last laid out: the room the
-    /// navigator makes for it, under its map or in its whole frame. None: no such panel.
-    pub docked: Option<Docked>,
-    /// The left button went down on a panel that takes clicks without the mouse (`grab`):
-    /// its release is the panel's too, not the cab's.
-    pub grabbed: bool,
 }
 
 impl PluginPanels {
@@ -1080,8 +985,6 @@ impl PluginPanels {
         ui.set_screen(screen.x, screen.y, k);
         ui.set_shown(!f.hidden);
         ui.tick(f.dt);
-        self.docked = None;
-        ui.set_dock(None);
         if !f.hidden && (!ui.panels().is_empty() || !ui.toasts().is_empty()) {
             self.show(r, scene, ui, f, k, screen);
         }
@@ -1128,9 +1031,7 @@ impl PluginPanels {
         let focused = ui.focused();
         let cursor = Vec2::new(f.cursor.0, f.cursor.1);
         // (the caret goes into the field typed into, and out of the one left)
-        let typing = ui
-            .typing()
-            .map(|t| (t.owner, t.panel.clone(), t.element.clone()));
+        let typing = ui.typing().map(|t| (t.owner, t.panel.clone(), t.element.clone()));
         if typing != self.typing {
             for (key, c) in self.cards.iter_mut() {
                 let hit = |t: &Option<(u64, String, String)>| matches!((key, t), (Key::Panel(o, id), Some((to, tp, _))) if o == to && id == tp);
@@ -1140,134 +1041,32 @@ impl PluginPanels {
             }
             self.typing = typing.clone();
         }
+        let margin = (MARGIN * k).ceil();
         let mut cards: Vec<Key> = Vec::new();
-        // (the first panel for the navigator's board is the one there; another waits)
-        let mut dock_taken = false;
-        let mut dock_said = None;
         for e in ui.panels().iter().filter(|e| e.panel.visible) {
-            let dock = match (e.panel.anchor == pui::Anchor::Navigator, f.dock) {
-                (false, _) => None,
-                (true, Some(d)) if !dock_taken => {
-                    dock_taken = true;
-                    Some(d)
-                }
-                // (no board shown: the navigator hears there is a panel for one)
-                (true, None) => {
-                    self.docked.get_or_insert(Docked {
-                        frame: e.panel.frame,
-                        ..Docked::default()
-                    });
-                    continue;
-                }
-                _ => continue,
-            };
-            // (in the board: the navigator's scale and width, no card of its own round it)
-            let (ck, width) = match dock {
-                Some(d) => (d.scale.max(0.25), (d.width / d.scale.max(0.25)).max(40.0)),
-                None => (k, e.panel.width),
-            };
             let key = Key::Panel(e.owner, e.id.clone());
             let card = self.cards.entry(key.clone()).or_insert_with(|| Card {
                 revision: u64::MAX,
                 scale: 0.0,
                 backdrop: 0.0,
-                pal: Palette::OPENOMSI,
                 laid: Laid::default(),
                 tex: None,
                 drawn: None,
                 origin: Vec2::ZERO,
                 y: None,
                 seen: 0,
-                full_h: 0.0,
-                room: 0.0,
             });
-            // (the most a panel in the board may be high, in its own pixels)
-            let room = dock.map_or(f32::INFINITY, |d| (d.room / ck).floor().max(1.0));
-            if card.revision != e.revision
-                || card.scale != ck
-                || card.backdrop != f.backdrop
-                || card.pal != f.palette
-                || card.laid.w != width
-                || card.room != room
-            {
-                let caret = typing
-                    .as_ref()
-                    .filter(|t| t.0 == e.owner && t.1 == e.id)
-                    .map(|t| t.2.as_str());
-                card.laid = match dock {
-                    Some(_) => Laid {
-                        flat: true,
-                        ..layout_typing_with_theme(
-                            &nav::in_navigator(&e.panel, width),
-                            fonts,
-                            f.backdrop,
-                            caret,
-                            f.palette,
-                        )
-                    },
-                    None => layout_typing_with_theme(&e.panel, fonts, f.backdrop, caret, f.palette),
-                };
-                card.full_h = card.laid.h;
-                card.room = room;
-                cut(&mut card.laid, room);
+            if card.revision != e.revision || card.scale != k || card.backdrop != f.backdrop {
+                let caret = typing.as_ref().filter(|t| t.0 == e.owner && t.1 == e.id).map(|t| t.2.as_str());
+                card.laid = layout_typing(&e.panel, fonts, f.backdrop, caret);
                 card.revision = e.revision;
-                card.scale = ck;
+                card.scale = k;
                 card.backdrop = f.backdrop;
-                card.pal = f.palette;
                 card.drawn = None;
             }
-            match dock {
-                Some(d) => {
-                    let map = card.laid.map.map(|(r, cards)| DockedMap {
-                        rect: [
-                            (r.x * ck).round(),
-                            (r.y * ck).round(),
-                            (r.w * ck).round(),
-                            (r.h * ck).round(),
-                        ],
-                        cards,
-                    });
-                    let background = e.panel.background.filter(|_| e.panel.frame).map(color);
-                    self.docked = Some(Docked {
-                        height: (card.laid.h * ck).ceil(),
-                        frame: e.panel.frame,
-                        map,
-                        background,
-                    });
-                    dock_said = Some(pui::Dock {
-                        width,
-                        room: d.room / ck,
-                        height: card.full_h,
-                        owner: Some(e.owner),
-                        frame: d.frame,
-                    });
-                    // (until the navigator made room for it, it is laid out, not shown)
-                    let Some(at) = d.at else { continue };
-                    card.origin = Vec2::new(at.x.round(), at.y.round());
-                }
-                None => {
-                    let at = input::moved(
-                        place(&e.panel, card.laid.w, card.laid.h, screen),
-                        e.moved,
-                        card.laid.w,
-                        card.laid.h,
-                        screen,
-                    );
-                    card.origin =
-                        Vec2::new(f.hud[0] + (at.x * k).round(), f.hud[1] + (at.y * k).round());
-                }
-            }
+            let at = input::moved(place(&e.panel, card.laid.w, card.laid.h, screen), e.moved, card.laid.w, card.laid.h, screen);
+            card.origin = Vec2::new(f.hud[0] + (at.x * k).round(), f.hud[1] + (at.y * k).round());
             cards.push(key);
-        }
-        if let Some(d) = f.dock {
-            let s = d.scale.max(0.25);
-            ui.set_dock(Some(dock_said.unwrap_or(pui::Dock {
-                width: (d.width / s).max(40.0),
-                room: d.room / s,
-                height: 0.0,
-                owner: None,
-                frame: d.frame,
-            })));
         }
         // the notifications, newest at the top, under the navigator when it is in the way
         let right = screen.x - 16.0;
@@ -1285,26 +1084,17 @@ impl PluginPanels {
                 revision: 0,
                 scale: 0.0,
                 backdrop: 0.0,
-                pal: Palette::OPENOMSI,
                 laid: Laid::default(),
                 tex: None,
                 drawn: None,
                 origin: Vec2::ZERO,
                 y: None,
                 seen: 0,
-                full_h: 0.0,
-                room: f32::INFINITY,
             });
-            if card.scale != k || card.backdrop != f.backdrop || card.pal != f.palette {
-                card.laid = layout_with_theme(
-                    &toast_panel_with_theme(t, f.palette),
-                    fonts,
-                    f.backdrop,
-                    f.palette,
-                );
+            if card.scale != k || card.backdrop != f.backdrop {
+                card.laid = layout(&toast_panel(t), fonts, f.backdrop);
                 card.scale = k;
                 card.backdrop = f.backdrop;
-                card.pal = f.palette;
                 card.drawn = None;
             }
             if top + card.laid.h > screen.y {
@@ -1335,14 +1125,6 @@ impl PluginPanels {
                 continue;
             };
             card.seen = self.frame;
-            // (a card's own scale: the navigator's for the panel in its board, which casts no
-            // shadow and so needs no room round it: what was cut off stays out of the texture)
-            let k = card.scale.max(0.25);
-            let margin = if card.laid.flat {
-                0.0
-            } else {
-                (MARGIN * k).ceil()
-            };
             let hot = match key {
                 Key::Panel(..) if focused => {
                     let local = (cursor - card.origin) / k;
@@ -1403,6 +1185,7 @@ impl PluginPanels {
             }
         }
     }
+
 }
 
 /// The line the game shows while the panels have the mouse.
@@ -1415,7 +1198,177 @@ pub fn focused(plugins: &Option<omsi_plugin::Plugins>) -> bool {
 }
 
 #[cfg(test)]
-mod theme_tests;
+mod tests {
+    use super::*;
+    use omsi_plugin::ui::{panel_from_source, Anchor};
 
-#[cfg(test)]
-mod tests;
+    fn panel(src: &str) -> Panel {
+        panel_from_source(src).unwrap()
+    }
+
+    #[test]
+    fn a_stack_wraps_its_texts_and_grows_down() {
+        let fonts = Fonts::new();
+        let p = panel(
+            r#"{ width = 200, padding = 10, gap = 5, children = {
+            { type = "text", text = "Ein ziemlich langer Satz, der umbrochen werden muss", size = 14 },
+            { type = "divider" },
+            { type = "button", id = "go", text = "Los" },
+        } }"#,
+        );
+        let l = layout(&p, &fonts, 1.0);
+        let texts = l
+            .items
+            .iter()
+            .filter(|i| matches!(i, Item::Text { .. }))
+            .count();
+        // several lines and the button's label
+        assert!(texts >= 3, "{:?}", l.items);
+        let lines = texts - 1;
+        let want = 10.0 + lines as f32 * 14.0 * LINE + 5.0 + 1.0 + 5.0 + BUTTON_H + 10.0;
+        assert!((l.h - want.ceil()).abs() < 1.0, "{} {want}", l.h);
+        for i in &l.items {
+            if let Item::Text {
+                text,
+                px,
+                weight,
+                at,
+                ..
+            } = i
+            {
+                assert!(
+                    at.x >= 10.0 && at.x + fonts.width_as_is(text, *px, *weight) <= 190.5,
+                    "{text} at {at}"
+                );
+            }
+        }
+        // (the card's height is whole pixels, rounded up)
+        let [b] = &l.hits[..] else {
+            panic!("{:?}", l.hits)
+        };
+        assert_eq!(
+            (b.r.x, b.r.w, b.r.h, b.element.as_deref()),
+            (10.0, 180.0, BUTTON_H, Some("go"))
+        );
+        assert!(
+            (b.r.bottom() + 10.0 - l.h).abs() < 1.0,
+            "{:?} in {}",
+            b.r,
+            l.h
+        );
+    }
+
+    #[test]
+    fn a_row_gives_the_rest_to_what_grows() {
+        let fonts = Fonts::new();
+        let p = panel(
+            r#"{ width = 300, padding = 10, children = { { type = "row", gap = 8, children = {
+            { type = "icon", name = "schedule", size = 20 },
+            { type = "bar", value = 0.5, grow = true },
+            { type = "badge", text = "+2" },
+        } } } }"#,
+        );
+        let l = layout(&p, &fonts, 1.0);
+        let rounded: Vec<Rect> = l
+            .items
+            .iter()
+            .filter_map(|i| {
+                if let Item::Rounded { r, .. } = i {
+                    Some(*r)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        // the track from after the icon to before the badge, the badge at the right edge
+        let (track, badge) = (rounded[0], rounded[2]);
+        assert_eq!(track.x, 10.0 + 20.0 + 8.0);
+        assert!(
+            (badge.right() - 290.0).abs() < 0.01 && (track.right() + 8.0 - badge.x).abs() < 0.01,
+            "{track:?} {badge:?}"
+        );
+        assert_eq!(l.h, (10.0 + BADGE_H + 10.0f32).ceil());
+    }
+
+    #[test]
+    fn panels_are_placed_by_their_anchor_and_stay_on_the_screen() {
+        let screen = Vec2::new(1920.0, 1080.0);
+        let mut p = panel("{ x = 16, y = 20 }");
+        assert_eq!(place(&p, 300.0, 100.0, screen), Vec2::new(16.0, 20.0));
+        p.anchor = Anchor::BottomRight;
+        assert_eq!(
+            place(&p, 300.0, 100.0, screen),
+            Vec2::new(1920.0 - 316.0, 1080.0 - 120.0)
+        );
+        p.anchor = Anchor::Center;
+        assert_eq!(
+            place(&p, 300.0, 100.0, screen),
+            Vec2::new(810.0 + 16.0, 490.0 + 20.0)
+        );
+        p.anchor = Anchor::TopLeft;
+        p.x = -50.0;
+        assert_eq!(place(&p, 300.0, 100.0, screen).x, 0.0);
+    }
+
+    #[test]
+    fn clicks_find_the_innermost_part() {
+        let fonts = Fonts::new();
+        let p = panel(
+            r#"{ width = 300, clickable = true, children = {
+            { type = "row", id = "line", clickable = true, children = {
+                { type = "text", text = "Linie 5", grow = true },
+                { type = "button", id = "take", text = "Nehmen" },
+            } },
+            { type = "text", text = "nicht klickbar" },
+        } }"#,
+        );
+        let l = layout(&p, &fonts, 1.0);
+        let at = |i: usize| l.hits[i].r.center();
+        let element = |p: Vec2| hit_at(&l, p).and_then(|i| l.hits[i].element.clone());
+        let button = l
+            .hits
+            .iter()
+            .position(|h| h.element.as_deref() == Some("take"))
+            .unwrap();
+        assert_eq!(element(at(button)).as_deref(), Some("take"));
+        assert_eq!(
+            element(Vec2::new(20.0, at(button).y)).as_deref(),
+            Some("line")
+        );
+        // below the row: the panel itself
+        assert_eq!(hit_at(&l, Vec2::new(20.0, l.h - 14.0)), Some(0));
+        assert_eq!(element(Vec2::new(20.0, l.h - 14.0)), None);
+    }
+
+    #[test]
+    fn a_toast_is_a_card_with_its_colour() {
+        let fonts = Fonts::new();
+        let t = Toast {
+            owner: 1,
+            serial: 1,
+            text: "Fahrt beendet".into(),
+            title: Some("Karriere".into()),
+            icon: Some("payments".into()),
+            color: None,
+            seconds: 5.0,
+            age: 0.0,
+        };
+        let l = layout(&toast_panel(&t), &fonts, 1.0);
+        assert_eq!(l.w, TOAST_W);
+        assert!(l.accent.is_some());
+        assert_eq!(
+            l.items
+                .iter()
+                .filter(|i| matches!(i, Item::Icon { .. }))
+                .count(),
+            1
+        );
+        assert_eq!(
+            l.items
+                .iter()
+                .filter(|i| matches!(i, Item::Text { .. }))
+                .count(),
+            2
+        );
+    }
+}

@@ -1,4 +1,3 @@
-import { CabinTemperatureOption } from '../pages/drive-day.js';
 // The launcher on a phone: a layout of its own for a landscape phone and a finger, on the
 // same data and commands as the desktop launcher. A rail of icons on the left; Drive is the
 // bus turning on the left half with the Start button over it, and the duty as a list of rows
@@ -6,30 +5,25 @@ import { CabinTemperatureOption } from '../pages/drive-day.js';
 
 import { html, useState, useEffect } from '../../vendor/preact-htm.js';
 import { S, useStore, set } from '../store.js';
-import { t, clockTime, longDate } from '../i18n.js';
+import { t, hhmm, longDate } from '../i18n.js';
 import { Icon } from '../icons.js';
-import { Spinner, Toggle, Slider, useConfirm } from '../ui.js';
+import { Spinner, Toggle, Slider } from '../ui.js';
 import { BusPreview } from '../preview.js';
 import { RouteMap } from '../routemap.js';
-import { tourId, choose, curMap, curBus, curLine, curTour, pickedTrip, realTime, realDate, start, weatherName, weatherOfItsOwn, askJoined, noServerBus, mapName, serverBuses, busFile, transportRefusal, serverFleetSelection } from '../data.js';
-import { hms, mapPicture, tripAt, depotRun, pickTrip, lineMatches, findTours, chooseLine, chooseTour, setSeason, localNow, SEASONS, PHASES, TripEnds, tripTime, weatherFacts, entryName } from '../pages/drive.js';
+import { choose, curMap, curBus, curLine, curTour, pickedTrip, realTime, realDate, start, weatherName, weatherOfItsOwn, askJoined, noServerBus, mapName, serverBuses, busFile } from '../data.js';
+import { hms, mapPicture, tripAt, depotRun, pickTrip, lineMatches, findTours, chooseLine, chooseTour, setSeason, localNow, SEASONS, PHASES } from '../pages/drive.js';
 import { MultiplayerPage } from '../pages/multiplayer.js';
-import { DriveMode } from '../pages/drive-mode.js';
 import { ProfilePage } from '../pages/profile.js';
 import { ModsPage } from '../pages/mods.js';
-import { TroubleshootPage, problems } from '../pages/troubleshoot.js';
 import { SettingsPage } from '../pages/settings.js';
 import { ControlsPage } from '../pages/controls.js';
-import { continueIsPrimary } from '../pages/drive-classic.js';
 import { GamesPage } from '../pages/games.js';
 import { TutorialsPage } from '../pages/tutorials.js';
 import { SetupPage } from '../pages/setup.js';
-import { AddonsPage } from '../pages/addons.js';
-import { PluginsPage } from '../pages/plugins.js';
 
 const TABS = [
   ['drive', 'Drive', 'bus'],
-  ['multiplayer', 'Servers', 'globe'],
+  ['multiplayer', 'Multiplayer', 'users'],
   ['profile', 'Profile', 'user'],
   ['mods', 'Mods', 'puzzle'],
   ['settings', 'Settings', 'sliders'],
@@ -39,12 +33,12 @@ const TABS = [
 export function MobileApp() {
   const s = useStore();
   // (the keys and the game controllers open from Settings, #2308: they fell back to Drive)
-  const page = TABS.some((x) => x[0] === s.page) || ['games', 'tutorials', 'setup', 'controls', 'addons', 'plugins', 'troubleshoot'].includes(s.page) ? s.page : 'drive';
-  const Body = { drive: MobileDrive, multiplayer: MultiplayerPage, profile: ProfilePage, mods: ModsPage, troubleshoot: TroubleshootPage, settings: SettingsPage, more: More, games: GamesPage, tutorials: TutorialsPage, setup: SetupPage, controls: ControlsPage, addons: AddonsPage, plugins: PluginsPage }[page];
+  const page = TABS.some((x) => x[0] === s.page) || ['games', 'tutorials', 'setup', 'controls'].includes(s.page) ? s.page : 'drive';
+  const Body = { drive: MobileDrive, multiplayer: MultiplayerPage, profile: ProfilePage, mods: ModsPage, settings: SettingsPage, more: More, games: GamesPage, tutorials: TutorialsPage, setup: SetupPage, controls: ControlsPage }[page];
   const running = s.poll.instances?.length || 0;
   return html`<div class="m-shell">
     <nav class="m-rail">
-      ${TABS.map(([id, label, icon]) => html`<button class=${'m-tab' + (page === id || (id === 'more' && ['games', 'tutorials', 'setup', 'addons', 'plugins', 'troubleshoot'].includes(page)) || (id === 'settings' && page === 'controls') ? ' on' : '')} onClick=${() => set({ page: id })}>
+      ${TABS.map(([id, label, icon]) => html`<button class=${'m-tab' + (page === id || (id === 'more' && ['games', 'tutorials', 'setup'].includes(page)) || (id === 'settings' && page === 'controls') ? ' on' : '')} onClick=${() => set({ page: id })}>
         <${Icon} name=${icon} size=${22} /><span>${t(label)}</span>${id === 'more' && running > 0 && html`<i class="m-dot"></i>`}
       </button>`)}
     </nav>
@@ -62,11 +56,8 @@ function More() {
     <h1 class="m-title">${t('More')}</h1>
     <div class="m-group">
       ${item('games', 'Running games', 'gamepad', running ? String(running) : null)}
-      ${item('troubleshoot', 'Troubleshooting', 'alert', problems(s).length ? String(problems(s).length) : null)}
       ${item('tutorials', 'Tutorials', 'book')}
       ${item('setup', 'Setup', 'folder')}
-      ${item('addons', 'Add-ons', 'globe')}
-      ${item('plugins', 'Plugins', 'power')}
     </div>
     <p class="m-foot">openOMSI ${s.boot?.version || ''}</p>
   </div>`;
@@ -76,7 +67,6 @@ function More() {
 
 function MobileDrive() {
   const s = useStore();
-  const [ask, consent] = useConfirm();
   const [sheet, setSheet] = useState(null);
   const [busy, setBusy] = useState(false);
   const c = s.choice;
@@ -85,8 +75,6 @@ function MobileDrive() {
   }, [c?.lan_mode, c?.lan_addr]);
   if (!c) return null;
   const joined = c.lan_mode === 'join';
-  const resumeFirst = !joined && continueIsPrimary(s.situations);
-  const lastSituation = resumeFirst ? s.situations.find((x) => x.name === 'Last situation') : null;
   const srv = c.lan_server || {};
   const m = curMap();
   const v = curBus();
@@ -95,23 +83,12 @@ function MobileDrive() {
   const trips = tour?.trips || [];
   const picked = pickedTrip();
   const trip = c.free ? null : picked != null ? trips.find((x) => x.index === picked) : trips[tripAt(tour || { trips: [] }, c.time * 60)];
-  const ready = m && v && (c.free || (line && tour)) && !noServerBus() && !transportRefusal(m, v);
+  const ready = m && v && (c.free || (line && tour)) && !noServerBus();
   const mapLabel = joined && c.lan_map ? mapName(c.lan_map.replace(/\\/g, '/')) : m ? m.friendly || m.name : '-';
   const go = async (extra) => {
     setBusy(true);
-    try {
-      if (c.lan_mode === 'join') await askJoined({ refresh: true });
-      if (serverFleetSelection()) {
-        const approved = await ask({
-          title: t('Download server vehicle'),
-          text: t('The selected bus or repaint may need files from this server. Matching local files are reused; other files are checked and cached for this session without replacing your installed mods. Continue?'),
-          yes: t('Download and join'),
-        });
-        if (!approved) return;
-        extra = { ...extra, __fleetApproved: true };
-      }
-      await start(extra);
-    } finally { setBusy(false); }
+    await start(extra);
+    setBusy(false);
   };
   const row = (id, icon, label, value, sub, locked) => html`<button class="m-row" disabled=${locked} onClick=${() => !locked && setSheet(id)}>
     <span class="m-row-icon"><${Icon} name=${icon} /></span>
@@ -119,32 +96,31 @@ function MobileDrive() {
     <span class="m-row-value">${value}</span>${!locked && html`<${Icon} name="right" />`}
   </button>`;
   return html`<div class="m-drive">
-    ${consent}
     <section class="m-stage">
       ${v ? html`<${BusPreview} class="m-preview" look=${{ bus: v.file, paint: c.paint, map: c.map, weather: c.weather, time: c.time, date: c.date }} />` : html`<div class="viewer m-preview"><div class="state"><${Spinner} /></div></div>`}
       <div class="m-chips">
         <button class="m-chip" disabled=${joined} onClick=${() => setSheet('map')}><${Icon} name="map" size=${16} />${mapLabel}</button>
-        <button class="m-chip" disabled=${joined} onClick=${() => setSheet('time')}><${Icon} name="clock" size=${16} />${joined ? srv.time || '-' : clockTime(c.time, S.settings?.time_format)}</button>
+        <button class="m-chip" disabled=${joined} onClick=${() => setSheet('time')}><${Icon} name="clock" size=${16} />${joined ? srv.time || '-' : hhmm(c.time)}</button>
       </div>
       <div class="m-go">
         ${trip && !depotRun(trip) ? html`<div class="sign"><span class="no">${trip.line}</span><span class="to">${trip.terminus}</span></div>` : c.free && html`<div class="sign"><span class="no"><${Icon} name="route" /></span><span class="to">${t('Free drive')}</span></div>`}
-        ${!joined && s.situations?.length > 0 && html`<button class=${'m-start' + (resumeFirst ? '' : ' secondary')} disabled=${busy} onClick=${() => go({ situation: (lastSituation || s.situations[0]).file })}>
-            <${Icon} name="history" size=${24} />${busy ? t('Starting…') : t('Continue')}
-          </button>`}
-        <button class=${'m-start' + (resumeFirst ? ' secondary' : '')} disabled=${!ready || busy} onClick=${() => go()}>
-          <${Icon} name="play" size=${24} />${busy ? t('Starting…') : joined ? t('Join and drive') : c.lan_mode === 'host' ? t('Host and drive') : c.free ? t('Start driving') : t('Start the duty')}
+        <button class="m-start" disabled=${!ready || busy} onClick=${() => go()}>
+          <${Icon} name="play" size=${24} />${busy ? t('Starting…') : joined ? t('Join and drive') : c.free ? t('Start driving') : t('Start the duty')}
         </button>
       </div>
     </section>
     <section class="m-list">
-      <${DriveMode} />
-      ${joined && noServerBus() && html`<p class="muted small">${t('The server offers none of the vehicles installed here')}</p>`}
+      ${joined && html`<div class="m-group">
+        <button class="m-row" onClick=${() => choose({ lan_mode: 'off' })}>
+          <span class="m-row-icon"><${Icon} name="users" /></span>
+          <span class="m-row-label">${t('Joining {server}', { server: srv.name || c.lan_addr })}${noServerBus() && html`<small>${t('The server offers none of the vehicles installed here')}</small>`}</span>
+          <span class="m-row-value">${t('Leave the server')}</span>
+        </button>
+      </div>`}
       <div class="m-group">
         ${row('map', 'map', 'Map', mapLabel, joined ? t('Set by {server}', { server: srv.name || c.lan_addr }) : null, joined)}
         ${row('bus', 'bus', 'Bus', v ? v.name : s.vehicles || !s.boot?.root ? '-' : html`<${Spinner} />`)}
-        ${v && row('number', 'ticket', 'Fleet number', c.number || t('Automatic'))}
         ${v && row('paint', 'sun', 'Paint', c.paint || v.default_paint || t('Standard'))}
-        ${v && row('plate', 'badge', 'Number plate', c.plate || t('Automatic'))}
       </div>
       <div class="m-seg">
         <button class=${!c.free ? 'on' : ''} onClick=${() => choose({ free: false })}>${t('Timetable')}</button>
@@ -154,10 +130,10 @@ function MobileDrive() {
         ${!c.free && row('line', 'route', 'Line', line ? line.name : s.lines.loading ? html`<${Spinner} />` : '-')}
         ${!c.free && row('tour', 'calendar', 'Tour', tour ? `${tour.number} - ${tour.days}` : '-')}
         ${!c.free && row('trip', 'history', 'First trip', trip ? `${hms(trip.departure)} ${trip.from}` : '-')}
-        ${row('entry', 'person', 'Start at', c.entry < 0 ? t('Automatic') : (m?.entry_points[c.entry] ? entryName(m.entry_points[c.entry]) : '-'))}
+        ${row('entry', 'person', 'Start at', c.entry < 0 ? t('Automatic') : m?.entry_points[c.entry]?.name || '-')}
       </div>
       <div class="m-group">
-        ${row('time', 'clock', 'Time and date', joined ? srv.time || '-' : `${clockTime(c.time, S.settings?.time_format)} - ${c.date}`, joined ? t("(the server's clock)") : rt(c), joined)}
+        ${row('time', 'clock', 'Time and date', joined ? srv.time || '-' : `${hhmm(c.time)} - ${c.date}`, joined ? t("(the server's clock)") : rt(c), joined)}
         ${row('weather', 'cloud', 'Weather', joined ? srv.weather || t("the map's (the server's)") : weatherName(c.weather, s.weather), null, joined)}
       </div>
       <div class="m-group m-pad">
@@ -165,7 +141,6 @@ function MobileDrive() {
         <${Toggle} checked=${c.passengers} onChange=${(passengers) => choose({ passengers })} label="Passengers" />
         <${Toggle} checked=${c.schedule} onChange=${(schedule) => choose({ schedule })} label="Timetable buses" />
         <${Toggle} checked=${c.autostart} onChange=${(autostart) => choose({ autostart })} label="Bus ready to go" />
-        <${CabinTemperatureOption} />
         <${Toggle} checked=${c.on_foot} onChange=${(on_foot) => choose({ on_foot })} label="Start on foot" />
       </div>
       ${!joined && s.situations?.length > 0 && html`<div class="m-group">
@@ -184,8 +159,8 @@ const rt = (c) => (realTime() || realDate() ? t('Follows the computer\'s clock (
 
 /** A full-screen sheet: a title bar with Back, and what to choose from. */
 function Sheet({ which, close }) {
-  const titles = { map: 'Choose a map', bus: 'Choose a bus', paint: 'Paint', number: 'Fleet number', line: 'Line', tour: 'Tour', trip: 'Trips of the tour', entry: 'Start at', time: 'Time and date', weather: 'Weather', plate: 'Number plate' };
-  const Body = { map: MapSheet, bus: BusSheet, paint: PaintSheet, number: NumberSheet, line: LineSheet, tour: TourSheet, trip: TripSheet, entry: EntrySheet, time: TimeSheet, weather: WeatherSheet, plate: PlateSheet }[which];
+  const titles = { map: 'Choose a map', bus: 'Choose a bus', paint: 'Paint', line: 'Line', tour: 'Tour', trip: 'Trips of the tour', entry: 'Start at', time: 'Time and date', weather: 'Weather' };
+  const Body = { map: MapSheet, bus: BusSheet, paint: PaintSheet, line: LineSheet, tour: TourSheet, trip: TripSheet, entry: EntrySheet, time: TimeSheet, weather: WeatherSheet }[which];
   useEffect(() => {
     // the phone's Back closes the sheet
     const k = (e) => (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') && close();
@@ -256,8 +231,8 @@ function TourSheet({ close }) {
     ${shown.map(({ tour: x, ended, at, via }) => {
       const trip = x.trips[at];
       const found = tq && trip && !x.number.toLowerCase().includes(tq);
-      const what = found ? html`${hms(trip.departure)} <${TripEnds} trip=${trip} />${via ? ` (${t('via {stop}', { stop: via })})` : ''}` : `${x.days} - ${t('{n} trips', { n: x.trips.length })}${x.trips.length ? ` - ${hms(x.first)}-${hms(x.last)}` : ''}`;
-      return pick(tourId(x) === s.choice.tour, () => (chooseTour(x, found ? trip : null), close()), html`<span class="m-pick-text"><b>${t('Tour')} ${x.number}</b><small>${what}${!x.runs ? ` - ${t('not on this day')}` : ended ? ` - ${t('ended')}` : ''}</small></span>`, x.runs && !ended ? '' : ' dim');
+      const what = found ? `${hms(trip.departure)} ${trip.from} → ${trip.terminus}${via ? ` (${t('via {stop}', { stop: via })})` : ''}` : `${x.days} - ${x.trips.length} ${t('trips')}${x.trips.length ? ` - ${hms(x.first)}-${hms(x.last)}` : ''}`;
+      return pick(x.number === s.choice.tour, () => (chooseTour(x, found ? trip : null), close()), html`<span class="m-pick-text"><b>${t('Tour')} ${x.number}</b><small>${what}${!x.runs ? ` - ${t('not on this day')}` : ended ? ` - ${t('ended')}` : ''}</small></span>`, x.runs && !ended ? '' : ' dim');
     })}
   </div>`;
 }
@@ -272,7 +247,7 @@ function TripSheet({ close }) {
   const trip = tour.trips[cur];
   return html`<div class="m-split">
     <div class="m-split-list">
-      ${tour.trips.map((x, i) => pick(i === cur, () => pickTrip(x), html`<span class="m-time">${hms(x.departure)}<small>${hms(x.arrival)}</small><small>${tripTime(x)}</small></span>${depotRun(x) ? html`<span class="muted">${t('Depot run')}</span>` : html`<span class="line-badge">${x.line}</span>`}<span class="m-pick-text"><${TripEnds} trip=${x} stack /></span>`))}
+      ${tour.trips.map((x, i) => pick(i === cur, () => pickTrip(x), html`<span class="m-time">${hms(x.departure)}</span>${depotRun(x) ? html`<span class="muted">${t('Depot run')}</span>` : html`<span class="line-badge">${x.line}</span>`}<span class="m-pick-text"><b>${x.terminus}</b><small>${t('From')} ${x.from} - ${hms(x.arrival)}</small></span>`))}
     </div>
     <div class="m-split-map">
       ${trip && html`<${RouteMap} map=${c.map} date=${c.date} trip=${trip.name} entry=${c.entry} height=${0} stops=${trip.stops.map((x) => ({ time: hms(x.dep || x.arr), name: x.name }))} onEntry=${(entry) => choose({ entry })} />`}
@@ -288,7 +263,7 @@ function EntrySheet({ close }) {
   return html`<div class="m-split">
     <div class="m-split-list">
       ${pick(c.entry < 0, () => (choose({ entry: -1 }), close()), html`<span class="m-pick-text"><b>${t('Automatic')}</b><small>${t(c.free ? "Automatic (the map's first)" : 'Automatic (nearest to the first stop)')}</small></span>`)}
-      ${m.entry_points.map((e, i) => pick(c.entry === i, () => (choose({ entry: i }), close()), html`<span class="m-pick-text"><b>${entryName(e)}</b></span>`))}
+      ${m.entry_points.map((e, i) => pick(c.entry === i, () => (choose({ entry: i }), close()), html`<span class="m-pick-text"><b>${e.name}</b></span>`))}
     </div>
     <div class="m-split-map"><${RouteMap} map=${c.map} date=${c.date} trip="" entry=${c.entry} height=${0} onEntry=${(entry) => choose({ entry })} /></div>
   </div>`;
@@ -306,37 +281,18 @@ function TimeSheet() {
   return html`<div class="m-time-sheet">
     <div class="m-dial">
       <button onClick=${() => step(-60)} disabled=${realTime()}>-1 h</button><button onClick=${() => step(-5)} disabled=${realTime()}>-5</button>
-      <b class="num">${clockTime(c.time, S.settings?.time_format)}</b>
+      <b class="num">${hhmm(c.time)}</b>
       <button onClick=${() => step(5)} disabled=${realTime()}>+5</button><button onClick=${() => step(60)} disabled=${realTime()}>+1 h</button>
-      <button title=${t('Current time')} onClick=${() => choose({ time: localNow().time })} disabled=${realTime()}><${Icon} name="clock" /></button>
+      ${!realTime() && html`<button title=${t('Current time')} onClick=${() => choose({ time: localNow().time })}><${Icon} name="clock" /></button>`}
     </div>
     <div class="m-dial">
       <button onClick=${() => day(-7)} disabled=${realDate()}>-7</button><button onClick=${() => day(-1)} disabled=${realDate()}>-1</button>
       <b>${longDate(c.date)}</b>
       <button onClick=${() => day(1)} disabled=${realDate()}>+1</button><button onClick=${() => day(7)} disabled=${realDate()}>+7</button>
-      <button title=${t('Current date')} onClick=${() => choose({ date: localNow().date, season: 'auto', own_date: null })} disabled=${realDate()}><${Icon} name="calendar" /></button>
+      ${!realDate() && html`<button title=${t('Current date')} onClick=${() => choose({ date: localNow().date, season: 'auto', own_date: null })}><${Icon} name="calendar" /></button>`}
     </div>
     <div class="m-seg">${SEASONS.map(([v, l]) => html`<button class=${c.season === v ? 'on' : ''} onClick=${() => setSeason(v, c.phase)}>${t(l)}</button>`)}</div>
     ${c.season !== 'auto' && html`<div class="m-seg">${PHASES.map(([v, l]) => html`<button class=${c.phase === v ? 'on' : ''} onClick=${() => setSeason(c.season, v)}>${t(l)}</button>`)}</div>`}
-  </div>`;
-}
-
-function PlateSheet() {
-  const c = useStore().choice;
-  return html`<input class="m-search" value=${c.plate || ''} placeholder=${t('Automatic')} onInput=${(e) => choose({ plate: e.currentTarget.value })} />`;
-}
-
-/** The bus's fleet number (its prefix): typed, or one of the numbers the bus itself lists. Set
- * before the session starts it reaches every vehicle, even one that cannot change it any more
- * once it stands on the map (#4056). */
-function NumberSheet({ close }) {
-  const s = useStore();
-  const v = curBus();
-  const numbers = v?.numbers || [];
-  const number = s.choice.number || '';
-  return html`<div>
-    <input class="m-search" value=${number} placeholder=${t('Automatic')} onInput=${(e) => choose({ number: e.currentTarget.value })} />
-    ${numbers.map(([n, p]) => pick(number === n, () => (choose({ number: n }), close()), html`<span class="m-pick-text"><b>${n}</b>${p && html`<small>${p}</small>`}</span>`))}
   </div>`;
 }
 
@@ -345,6 +301,6 @@ function WeatherSheet({ close }) {
   return html`<div>
     ${pick(!s.choice.weather, () => (choose({ weather: '' }), close()), html`<span class="m-pick-text"><b>${t('Natural weather')}</b><small>${t('Develops by itself through the day and the season')}</small></span>`)}
     ${weatherOfItsOwn(s.choice.weather) && pick(true, close, html`<span class="m-pick-text"><b>${weatherName(s.choice.weather)}</b></span>`)}
-    ${(s.weather || []).map((w) => pick(s.choice.weather === w.file, () => (choose({ weather: w.file }), close()), html`<span class="m-pick-text"><b>${w.name}</b><small>${weatherFacts(w)}</small></span>`))}
+    ${(s.weather || []).map((w) => pick(s.choice.weather === w.file, () => (choose({ weather: w.file }), close()), html`<span class="m-pick-text"><b>${w.name}</b><small>${Math.round(w.temp)} °C - ${w.precip} - ${w.fog_m >= 20000 ? t('clear air') : `${Math.round(w.fog_m)} m`}</small></span>`))}
   </div>`;
 }

@@ -7,10 +7,7 @@ impl StopDir {
         if self.inbound.is_none() && self.outbound.is_none() {
             return true;
         }
-        [self.inbound, self.outbound]
-            .into_iter()
-            .flatten()
-            .any(|d| fwd.dot(d) >= DIR_COS)
+        [self.inbound, self.outbound].into_iter().flatten().any(|d| fwd.dot(d) >= DIR_COS)
     }
 }
 
@@ -50,12 +47,7 @@ impl PlannedTrip {
 /// Where timetable stop `k` (called `name`) stands in the IBIS's own stop list of route
 /// `route` (an index into the depot file's `info_busstop_lists`): the stop of that name
 /// nearest `k`. What `IBIS_busstop` has to be for the IBIS to show that stop.
-pub fn ibis_stop_index(
-    hof: &omsi_vehicle::Hof,
-    route: usize,
-    name: &str,
-    k: usize,
-) -> Option<usize> {
+pub fn ibis_stop_index(hof: &omsi_vehicle::Hof, route: usize, name: &str, k: usize) -> Option<usize> {
     let stop = (name.trim().to_lowercase(), stop_words(name));
     let list = hof.info_busstop_lists.get(route)?;
     // (spelt as `pick_route` compares the names: "Kirchweg" is the depot file's "F_Kirchweg")
@@ -82,21 +74,10 @@ pub(crate) fn script_route_index(bus: &crate::VehicleInstance) -> Option<usize> 
 /// so on a forward step the value is left at the previous route index and that `+ 1` lands
 /// on the new one. A backward step (or a resume) writes the index itself and freezes the
 /// ibox's "last TT index" so the frame does not announce again.
-pub(crate) fn sync_script_busstop(
-    bus: &mut crate::VehicleInstance,
-    tt: usize,
-    name: &str,
-    prev_tt: i32,
-) {
-    let Some(hof) = bus.host.hof.clone() else {
-        return;
-    };
-    let Some(route) = script_route_index(bus) else {
-        return;
-    };
-    let Some(idx) = ibis_stop_index(&hof, route, name, tt) else {
-        return;
-    };
+pub(crate) fn sync_script_busstop(bus: &mut crate::VehicleInstance, tt: usize, name: &str, prev_tt: i32) {
+    let Some(hof) = bus.host.hof.clone() else { return };
+    let Some(route) = script_route_index(bus) else { return };
+    let Some(idx) = ibis_stop_index(&hof, route, name, tt) else { return };
     let forward = (tt as i32) > prev_tt;
     let value = if forward { idx.saturating_sub(1) } else { idx };
     for var in ["ibox_busstop"] {
@@ -139,8 +120,7 @@ pub fn starting_trip(trips: &[PlannedTrip], now: f64) -> usize {
 /// GetTTTerminusIndex as Omsi.exe answers it: the first depot terminus whose name is the
 /// trip's terminus (the second [trip] line), else -1.
 pub(crate) fn tt_terminus_index(hof: Option<&omsi_vehicle::hof::Hof>, terminus: &str) -> i32 {
-    hof.and_then(|h| h.termini.iter().position(|t| t.texture_id == terminus))
-        .map_or(-1, |i| i as i32)
+    hof.and_then(|h| h.termini.iter().position(|t| t.texture_id == terminus)).map_or(-1, |i| i as i32)
 }
 
 /// A trip run's number (`PlayerDuty::trip_run`): never the same twice in a game.
@@ -153,14 +133,7 @@ impl PlayerDuty {
     /// A duty of `trips` (where they begin in the tour: `first_trip`) that starts with trip
     /// `trip_index`, before the bus has been placed on it; `picked` when the player picked
     /// the trip.
-    pub fn new(
-        line: String,
-        tour: String,
-        trips: Vec<PlannedTrip>,
-        trip_index: usize,
-        first_trip: usize,
-        picked: bool,
-    ) -> PlayerDuty {
+    pub fn new(line: String, tour: String, trips: Vec<PlannedTrip>, trip_index: usize, first_trip: usize, picked: bool) -> PlayerDuty {
         PlayerDuty {
             line,
             tour,
@@ -211,27 +184,9 @@ impl PlayerDuty {
     /// Service/depot legs have no public line and use the HOF's
     /// `Betriebsfahrt` destination. They remain part of the duty, but the
     /// player's IBIS should use the next public leg while the bus is waiting.
-    /// Whether the IBIS's stop has to be typed again (#2267): `shown` is the stop it was last
-    /// given (None - never), `wanted` the duty's own; only for a player who lets the game type
-    /// the IBIS (`auto_ibis`) and asked it to follow the stops (`ibis_auto_stop`).
-    pub fn ibis_stop_stale(
-        shown: Option<usize>,
-        wanted: usize,
-        auto_ibis: bool,
-        set: bool,
-    ) -> bool {
-        auto_ibis && set && shown != Some(wanted)
-    }
-
     pub fn trip_for_ibis(&self) -> (&PlannedTrip, usize) {
         let current = self.trip();
-        let public = |t: &PlannedTrip| {
-            !t.line.trim().is_empty()
-                || self
-                    .unnumbered_public
-                    .iter()
-                    .any(|n| n.eq_ignore_ascii_case(&t.name))
-        };
+        let public = |t: &PlannedTrip| !t.line.trim().is_empty() || self.unnumbered_public.iter().any(|n| n.eq_ignore_ascii_case(&t.name));
         if public(current) {
             return (
                 current,
@@ -286,11 +241,7 @@ impl PlayerDuty {
     /// The current trip ended `how` (the first ending since the last `take_finished` counts).
     fn finish(&mut self, how: TripEnd) {
         if self.finished.is_none() {
-            self.finished = Some(Finished {
-                index: self.trip_index,
-                how,
-                run: self.run,
-            });
+            self.finished = Some(Finished { index: self.trip_index, how, run: self.run });
         }
     }
 
@@ -298,22 +249,6 @@ impl PlayerDuty {
     /// stands at none: the journey's log notes the arrival (`journey`).
     pub fn arrived(&self) -> Option<f64> {
         self.arrived_late.filter(|_| self.at_stop)
-    }
-
-    /// Close the stops called `names` on every trip of the duty - a diversion, roadworks -
-    /// with the way round them (`via`, "" when not said), and open the others again: the bus
-    /// does not call at a closed stop, and the duty goes on past it without counting it
-    /// missed. Returns how many stops it closed.
-    pub fn set_closed_stops(&mut self, names: &[String], via: &str) -> usize {
-        let mut n = 0;
-        for s in self.trips.iter_mut().flat_map(|t| t.stops.iter_mut()) {
-            let closed = names
-                .iter()
-                .any(|c| c.trim().eq_ignore_ascii_case(s.name.trim()));
-            s.closed = closed.then(|| via.trim().to_string());
-            n += closed as usize;
-        }
-        n
     }
 
     /// Places of stops the timetable did not know (their tiles were not loaded when the duty
@@ -384,13 +319,7 @@ impl PlayerDuty {
             .filter(|(_, d)| *d < AT_STOP)
             .collect();
         let nearest = |v: Vec<(usize, f64)>| v.into_iter().min_by(|a, b| a.1.total_cmp(&b.1));
-        let near = nearest(
-            near.iter()
-                .copied()
-                .filter(|&(k, _)| trip.stops[k].dir.takes(fwd))
-                .collect(),
-        )
-        .or_else(|| nearest(near));
+        let near = nearest(near.iter().copied().filter(|&(k, _)| trip.stops[k].dir.takes(fwd)).collect()).or_else(|| nearest(near));
         if near.is_none() && !self.picked {
             let reachable = (self.trip_index..self.trips.len()).find(|&k| {
                 let t = &self.trips[k];
@@ -418,22 +347,14 @@ impl PlayerDuty {
                     self.next_stop = t
                         .stops
                         .iter()
-                        .position(|s| {
-                            s.calls()
-                                && s.position
-                                    .map(|p| s.arr >= now + Self::approach_time(pos, p))
-                                    .unwrap_or(false)
-                        })
+                        .position(|s| s.stops && s.position.map(|p| s.arr >= now + Self::approach_time(pos, p)).unwrap_or(false))
                         .unwrap_or(0);
                     log::info!(
                         "duty: no trip of the tour can be reached in time; trip {} ({}) from stop {} '{}'",
                         self.trip_index + 1,
                         t.name,
                         self.next_stop,
-                        t.stops
-                            .get(self.next_stop)
-                            .map(|s| s.name.as_str())
-                            .unwrap_or("")
+                        t.stops.get(self.next_stop).map(|s| s.name.as_str()).unwrap_or("")
                     );
                     return;
                 }
@@ -528,9 +449,7 @@ impl PlayerDuty {
         self.next_stop = stop.min(last);
         self.left_late = (self.next_stop > 0).then_some(0.0);
         self.done = self.next_stop == last
-            && self.trip().stops[last]
-                .position
-                .is_some_and(|p| (p - pos).length() < AT_STOP);
+            && self.trip().stops[last].position.is_some_and(|p| (p - pos).length() < AT_STOP);
         self.placed = true;
         self.picked = true;
         self.trip_changed = false;
@@ -539,12 +458,7 @@ impl PlayerDuty {
     /// The duty of a resumed situation: at its saved stop (an older save without one is
     /// placed by where the bus stands), with the timetable on the host before the first
     /// script frame.
-    pub fn resume(
-        &mut self,
-        bus: &mut crate::VehicleInstance,
-        day_time: f64,
-        saved_stop: Option<usize>,
-    ) {
+    pub fn resume(&mut self, bus: &mut crate::VehicleInstance, day_time: f64, saved_stop: Option<usize>) {
         match saved_stop {
             Some(stop) => self.restore_progress(stop, bus.position),
             None => {
@@ -561,12 +475,7 @@ impl PlayerDuty {
     pub fn skip_to(&mut self, stop: usize) -> bool {
         let last = self.trip().stops.len().saturating_sub(1);
         let stop = stop.min(last);
-        log::debug!(
-            "duty: page asks for stop {stop} (next {}, at_stop {}, done {})",
-            self.next_stop,
-            self.at_stop,
-            self.done
-        );
+        log::debug!("duty: page asks for stop {stop} (next {}, at_stop {}, done {})", self.next_stop, self.at_stop, self.done);
         if stop == self.next_stop && !self.done {
             return false;
         }
@@ -606,10 +515,7 @@ impl PlayerDuty {
             return None;
         }
         let last = self.trip().stops.len().checked_sub(1)?;
-        let name = self.trip().stops[self.next_stop.min(last)]
-            .name
-            .trim()
-            .to_string();
+        let name = self.trip().stops[self.next_stop.min(last)].name.trim().to_string();
         if self.next_stop >= last {
             self.at_stop = false;
             self.arrived_late = None;
@@ -657,21 +563,10 @@ impl PlayerDuty {
             return now - stop.dep;
         }
         let due = now - stop.arr;
-        let last = self
-            .next_stop
-            .checked_sub(1)
-            .and_then(|k| trip.stops.get(k));
-        if let (Some(last), Some(at), Some(here), true) = (
-            last,
-            last.and_then(|s| s.position),
-            self.position,
-            self.left_late.is_some(),
-        ) {
+        let last = self.next_stop.checked_sub(1).and_then(|k| trip.stops.get(k));
+        if let (Some(last), Some(at), Some(here), true) = (last, last.and_then(|s| s.position), self.position, self.left_late.is_some()) {
             if let Some(next) = stop.position {
-                let (gone, left) = (
-                    (here - at).truncate().length(),
-                    (next - here).truncate().length(),
-                );
+                let (gone, left) = ((here - at).truncate().length(), (next - here).truncate().length());
                 if gone + left > 1.0 {
                     let share = gone / (gone + left);
                     return now - (last.dep + share * (stop.arr - last.dep));
@@ -679,24 +574,6 @@ impl PlayerDuty {
             }
         }
         self.left_late.map(|l| l.max(due)).unwrap_or(due)
-    }
-
-    /// How far the bus still is from the stop it is due at, and how far that stop stands from
-    /// the one before it on the trip (metres, straight line) - what an approach announcement
-    /// is measured against (#4033, see `announce::approach_metres`). The stop before is None
-    /// at a trip's first stop, or where it has no place; the pair is None while the bus or the
-    /// stop has no place at all.
-    pub fn leg_distances(&self) -> Option<(f32, Option<f32>)> {
-        let trip = self.trip();
-        let here = self.position?;
-        let next = trip.stops.get(self.next_stop)?.position?;
-        let before = self
-            .next_stop
-            .checked_sub(1)
-            .and_then(|k| trip.stops.get(k))
-            .and_then(|s| s.position);
-        let length = |a: glam::DVec3, b: glam::DVec3| (b - a).truncate().length() as f32;
-        Some((length(here, next), before.map(|p| length(p, next))))
     }
 
     /// The clock's time of day as the duty counts it: the day before or after when that is
@@ -716,17 +593,12 @@ impl PlayerDuty {
     /// the personnel file counts.
     /// Returns, when the bus has just left a stop it had to serve, how late it arrived
     /// there and how late it left (seconds; negative: early).
-    pub fn update(
-        &mut self,
-        bus: &mut crate::VehicleInstance,
-        day_time: f64,
-    ) -> Option<(f64, f64)> {
+    pub fn update(&mut self, bus: &mut crate::VehicleInstance, day_time: f64) -> Option<(f64, f64)> {
         let day_time = self.duty_time(day_time);
         self.heading = bus.heading;
         self.position = Some(bus.position);
+        let served = self.advance(bus.position, day_time);
         let standing = bus.physics.velocity_kmh().abs() < 0.36;
-        let doors_open_here = Self::doors_open(bus) && standing;
-        let served = self.progress_at(bus.position, day_time, doors_open_here);
         if self.at_stop && Self::doors_open(bus) {
             self.passed.doors = true;
         } else if !self.at_stop && standing && Self::doors_open(bus) {
@@ -746,13 +618,8 @@ impl PlayerDuty {
         // next trip while it waited at the terminus (#2148, #2060).
         if self.trip_index + 1 < self.trips.len() && self.served_terminus.is_some() {
             self.set_trip(self.trip_index + 1);
-            log::info!(
-                "duty: terminus served, on to trip {} {} to {}",
-                self.trip_index + 1,
-                self.trip().name,
-                self.trip().terminus
-            );
-            self.progress_at(bus.position, day_time, doors_open_here);
+            log::info!("duty: terminus served, on to trip {} {} to {}", self.trip_index + 1, self.trip().name, self.trip().terminus);
+            self.advance(bus.position, day_time);
         }
         self.feed_host(bus, day_time);
         served
@@ -770,31 +637,17 @@ impl PlayerDuty {
             return;
         }
         let trip = &self.trips[self.trip_index];
-        let at = |i: usize| {
-            trip.stops
-                .get(i)
-                .and_then(|s| s.position)
-                .map(|p| (p - pos).length())
-        };
+        let at = |i: usize| trip.stops.get(i).and_then(|s| s.position).map(|p| (p - pos).length());
         let Some(back) = at(k) else { return };
         if back > STEP_BACK || at(k + 1).is_some_and(|ahead| ahead <= back) {
             return;
         }
         let stop = &trip.stops[k];
-        log::info!(
-            "duty: trip {}: the bus serves stop {} '{}' it had passed, {back:.0} m beyond it",
-            trip.name,
-            k + 1,
-            stop.name.trim()
-        );
+        log::info!("duty: trip {}: the bus serves stop {} '{}' it had passed, {back:.0} m beyond it", trip.name, k + 1, stop.name.trim());
         self.arrived_late = Some(day_time - stop.arr);
         self.next_stop = k;
         self.at_stop = true;
-        self.passed = PassedStop {
-            doors: true,
-            stop: None,
-            stand: Some(pos),
-        };
+        self.passed = PassedStop { doors: true, stop: None, stand: Some(pos) };
     }
 
     pub(crate) fn doors_open(bus: &crate::VehicleInstance) -> bool {
@@ -868,20 +721,11 @@ impl PlayerDuty {
         }
         let trip = &self.trips[self.trip_index];
         let last = trip.stops.len().saturating_sub(1);
-        let upto = if self.left_late.is_some() {
-            trip.stops.len()
-        } else {
-            last
-        };
+        let upto = if self.left_late.is_some() { trip.stops.len() } else { last };
         if self.next_stop + 1 >= upto {
             return;
         }
-        let of = |k: usize| -> Option<f64> {
-            trip.stops
-                .get(k)
-                .and_then(|s| s.position)
-                .map(|p| (p - pos).length())
-        };
+        let of = |k: usize| -> Option<f64> { trip.stops.get(k).and_then(|s| s.position).map(|p| (p - pos).length()) };
         // still at the stop it served: too early to look for a later one
         if let Some(k) = self.next_stop.checked_sub(1) {
             if of(k).is_some_and(|d| d <= AT_STOP) {
@@ -889,15 +733,10 @@ impl PlayerDuty {
             }
         }
         let here = of(self.next_stop);
-        let has_calling_stops = trip.stops.iter().any(|s| s.calls());
         let mut best: Option<(usize, f64)> = None;
         for k in self.next_stop + 1..upto {
             let Some(d) = of(k) else { continue };
-            if d >= AT_STOP
-                || here.is_some_and(|h| d >= h)
-                || (!trip.stops[k].calls() && has_calling_stops)
-                || !trip.stops[k].dir.takes(fwd)
-            {
+            if d >= AT_STOP || here.is_some_and(|h| d >= h) || !trip.stops[k].dir.takes(fwd) {
                 continue;
             }
             if best.is_none_or(|(_, b)| d < b) {
@@ -905,56 +744,26 @@ impl PlayerDuty {
             }
         }
         let Some((k, _)) = best else { return };
-        // (a closed stop or a station passed through was not missed)
-        let missed = trip.stops[self.next_stop..k]
-            .iter()
-            .filter(|s| s.calls())
-            .count();
-        if missed == 0 {
-            self.next_stop = k;
-            return;
-        }
         log::info!(
             "duty: trip {}: {} stop(s) passed without stopping, the bus at stop {} '{}' (it was due at {})",
             trip.name,
-            missed,
+            k - self.next_stop,
             k + 1,
             trip.stops[k].name.trim(),
             self.next_stop + 1
         );
-        self.skipped = Some((missed, self.next_stop + 1, k + 1));
+        self.skipped = Some((k - self.next_stop, self.next_stop + 1, k + 1));
         self.next_stop = k;
     }
 
-    /// [`Self::progress_at`] for a bus standing at `pos` with a door open (tests).
-    #[cfg(test)]
+    /// The duty's progress with the bus at `pos` (see [`PlayerDuty::update`]).
     pub(crate) fn advance(&mut self, pos: glam::DVec3, day_time: f64) -> Option<(f64, f64)> {
-        self.progress_at(pos, day_time, true)
-    }
-
-    /// The duty's progress with the bus at `pos` (see [`PlayerDuty::update`]);
-    /// `doors_open_here`: it stands with a door open.
-    pub(crate) fn progress_at(
-        &mut self,
-        pos: glam::DVec3,
-        day_time: f64,
-        doors_open_here: bool,
-    ) -> Option<(f64, f64)> {
         if !self.placed {
             // (stops beyond the loaded tiles have no place yet: a few seconds for the
             // navigator's map, unless the bus stands at a stop of its trip)
             let first = *self.first_update.get_or_insert(day_time);
-            let at_a_stop = self.trip().stops.iter().any(|s| {
-                s.position
-                    .map(|p| (p - pos).length() < AT_STOP)
-                    .unwrap_or(false)
-            });
-            let known = self.trips[self.trip_index..].iter().all(|t| {
-                t.stops
-                    .first()
-                    .map(|s| s.position.is_some())
-                    .unwrap_or(true)
-            });
+            let at_a_stop = self.trip().stops.iter().any(|s| s.position.map(|p| (p - pos).length() < AT_STOP).unwrap_or(false));
+            let known = self.trips[self.trip_index..].iter().all(|t| t.stops.first().map(|s| s.position.is_some()).unwrap_or(true));
             if !(at_a_stop || known || (day_time - first).abs() > 12.0) {
                 return None;
             }
@@ -978,19 +787,10 @@ impl PlayerDuty {
             // somewhere along the route.
             let last = self.trip().stops.len().saturating_sub(1);
             // (at the last stop itself it is reached the usual way, its arrival counted)
-            let at_last = self
-                .trip()
-                .stops
-                .get(last)
-                .and_then(|s| s.position)
-                .is_some_and(|p| (p - pos).length() < AT_STOP);
+            let at_last = self.trip().stops.get(last).and_then(|s| s.position).is_some_and(|p| (p - pos).length() < AT_STOP);
             let at_next_start = self.next_stop >= last
                 && !at_last
-                && self.trips[self.trip_index + 1]
-                    .stops
-                    .first()
-                    .and_then(|s| s.position)
-                    .is_some_and(|p| (p - pos).length() < AT_STOP);
+                && self.trips[self.trip_index + 1].stops.first().and_then(|s| s.position).is_some_and(|p| (p - pos).length() < AT_STOP);
             if !(self.done || unbegun || given_up || at_next_start) {
                 break;
             }
@@ -1014,11 +814,8 @@ impl PlayerDuty {
         let trip = &self.trips[self.trip_index];
         let last = trip.stops.len().saturating_sub(1);
         // the bus reached a later stop of the trip (skipped stops); before it has left a
-        // stop of the trip, not its last one (where the tour's previous trip may end).
-        // Reached means standing there with a door open: driving out of a terminal stand
-        // through the circle of a later stop of the same loop fast-forwarded the duty past
-        // every stop in between
-        if doors_open_here && !self.at_stop {
+        // stop of the trip, not its last one (where the tour's previous trip may end)
+        if !self.at_stop {
             self.catch_up(pos, forward_of(self.heading));
         }
         let trip = &self.trips[self.trip_index];
@@ -1041,15 +838,11 @@ impl PlayerDuty {
                 } else if self.at_stop && gone > LEFT_STOP {
                     self.at_stop = false;
                     let left = self.next_stop;
-                    self.passed = PassedStop {
-                        doors: false,
-                        stop: (!self.passed.doors && stop.calls()).then_some(left),
-                        stand: None,
-                    };
+                    self.passed = PassedStop { doors: false, stop: (!self.passed.doors && stop.stops).then_some(left), stand: None };
                     let late = day_time - stop.dep;
                     self.left_late = Some(late);
                     // (OMSI counts a stop only with its arrival: the original)
-                    if let (true, Some(arrived)) = (stop.calls(), self.arrived_late.take()) {
+                    if let (true, Some(arrived)) = (stop.stops, self.arrived_late.take()) {
                         served = Some((arrived, late));
                     }
                     self.next_stop = (self.next_stop + 1).min(last);

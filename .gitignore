@@ -1,29 +1,21 @@
-# Rust and release build output
+# build output (releases are built by GitHub Actions, see .github/workflows)
 /target
 /dist
 **/*.rs.bk
 
-# Local tools, editors and operating system metadata
+# local tools and editors
 .DS_Store
 .claude/
 .idea/
 .vscode/
 node_modules/
 
-# Android: local signing key and intermediate output
+# the Android build's signing key (made on the first build) and intermediate files
 /android/debug.keystore
 /android/build
+tools/greenteaspeak-plugin/*.zip
 
-# Desktop launcher: build output, generated Tauri schemas and local mock
+# the desktop launcher: its build output and the schemas Tauri writes
 /launcher/src-tauri/target
 /launcher/src-tauri/gen
 /launcher/mock
-
-# Dedicated server: local Docker configuration and player content
-docker/server/config/
-docker/server/.env
-docker/server/content/
-
-# Website: generated output and cache
-/site/dist
-/site/.cache

@@ -6,22 +6,16 @@
 
 pub mod actions;
 pub mod auto_setup;
-pub mod auto_shift;
 pub mod background;
 pub mod controllers;
 pub mod describe;
-pub mod diagnostics;
 pub mod ffb_calibration;
 pub mod gamepad_profile;
-pub mod head_filter;
 pub mod headtrack;
 pub mod hpattern;
 pub mod keys;
-pub mod launcher_pads;
 pub mod pedal;
-pub mod shortcuts;
 pub mod stock_keys;
-pub mod tobii;
 
 #[cfg(windows)]
 mod dinput;
@@ -33,5 +27,3 @@ mod evdev_ff;
 mod mac_game_controller;
 #[cfg(target_os = "macos")]
 mod mac_hid;
-#[cfg(windows)]
-mod xinput;

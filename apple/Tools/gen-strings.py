@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""The Swift launcher's string catalog (apple/Resources/Localizable.xcstrings) and
-apple/Resources/InfoPlist.xcstrings (the permission prompts of the Info.plists) from the game
-launcher's translations (crates/omsi-app/locales/app.yml and app.<language>.yml): the English text is the key in
+"""The Swift launcher's string catalog (apple/Resources/Localizable.xcstrings) from the game
+launcher's translations (crates/omsi-app/locales/app.yml): the English text is the key in
 both. Only the texts the Swift sources use are taken. Run after changing either:
 
     python3 apple/Tools/gen-strings.py
 """
-import html
 import json
 import os
 import re
@@ -15,11 +13,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 YML = os.path.join(ROOT, "crates", "omsi-app", "locales", "app.yml")
 OUT = os.path.join(ROOT, "apple", "Resources", "Localizable.xcstrings")
-INFO_OUT = os.path.join(ROOT, "apple", "Resources", "InfoPlist.xcstrings")
-LANGS = os.path.join(ROOT, "crates", "omsi-cfg", "src", "lang.rs")
-PLISTS = [os.path.join(ROOT, "apple", p, "Info.plist") for p in ("iOS", "macOS")]
 
-# app.yml's language codes → Apple's (the same map as AppLanguage.apple)
+# app.yml's language codes → Apple's
 APPLE = {"pt": "pt-BR", "pt-pt": "pt-PT", "zh": "zh-Hans", "zh-tw": "zh-Hant", "tl": "fil"}
 
 
@@ -38,24 +33,8 @@ def read_yml(path):
             table[key] = {}
         elif key is not None and line.startswith("  ") and ":" in line:
             lang, _, value = line.strip().partition(":")
-            if value.strip() and lang.strip() != "en":
+            if value.strip():
                 table[key][lang.strip()] = unquote(value)
-    folder = os.path.dirname(path)
-    for name in sorted(os.listdir(folder)):
-        if not (name.startswith("app.") and name.endswith(".yml")):
-            continue
-        lang = name[len("app."):-len(".yml")]
-        for line in open(os.path.join(folder, name), encoding="utf-8"):
-            if not line.startswith('"'):
-                continue
-            # `"English": "translation"`: the key ends at its first unescaped quote
-            line, i, escaped = line.rstrip("\r\n"), 1, False
-            while i < len(line) and (line[i] != '"' or escaped):
-                escaped = line[i] == "\\" and not escaped
-                i += 1
-            k, rest = line[: i + 1], line[i + 1 :]
-            if rest.startswith(": ") and json.loads(k) in table:
-                table[json.loads(k)][lang] = unquote(rest[2:])
     return table
 
 
@@ -72,34 +51,10 @@ def swift_texts():
     return texts
 
 
-def write(strings, out=OUT):
+def write(strings):
     rows = [json.dumps(k, ensure_ascii=False) + ": " + json.dumps(v, ensure_ascii=False, separators=(",", ":")) for k, v in strings.items()]
-    with open(out, "w", encoding="utf-8") as f:
+    with open(OUT, "w", encoding="utf-8") as f:
         f.write('{\n  "sourceLanguage": "en",\n  "strings": {\n    ' + ",\n    ".join(rows) + '\n  },\n  "version": "1.0"\n}\n')
-
-
-def game_languages():
-    return re.findall(r'^    \("[A-Z]{3}", "[^"]*", "([^"]+)"', open(LANGS, encoding="utf-8").read(), re.M)
-
-
-def write_plists(langs):
-    array = "<array>\n" + "".join(f"\t\t<string>{l}</string>\n" for l in langs) + "\t</array>"
-    for path in PLISTS:
-        text = open(path, encoding="utf-8").read()
-        text = re.sub(r"(<key>CFBundleLocalizations</key>\s*)<array>.*?</array>", lambda m: m.group(1) + array, text, flags=re.S)
-        open(path, "w", encoding="utf-8").write(text)
-
-
-def usage_texts():
-    texts = {}
-    for path in PLISTS:
-        for key, text in re.findall(r"<key>(NS\w+UsageDescription)</key>\s*<string>(.*?)</string>", open(path, encoding="utf-8").read(), re.S):
-            texts[key] = html.unescape(text)
-    return texts
-
-
-def localized(tr):
-    return {"localizations": {APPLE.get(l, l): {"stringUnit": {"state": "translated", "value": v}} for l, v in sorted(tr.items())}}
 
 
 def main():
@@ -110,11 +65,9 @@ def main():
         tr = table.get(text)
         if not tr:
             continue
-        strings[text] = localized(tr)
+        strings[text] = {"localizations": {APPLE.get(l, l): {"stringUnit": {"state": "translated", "value": v}} for l, v in sorted(tr.items())}}
     write(strings)
-    write({k: localized(table[t]) for k, t in sorted(usage_texts().items()) if table.get(t)}, INFO_OUT)
     langs = sorted({l for s in strings.values() for l in s["localizations"]})
-    write_plists(["en", *sorted(APPLE.get(l, l) for l in game_languages() if l != "en")])
     print(f"{len(strings)} of {len(used)} texts translated, {len(langs)} languages: {' '.join(langs)}")
 
 

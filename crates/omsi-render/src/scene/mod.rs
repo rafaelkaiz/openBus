@@ -3,21 +3,9 @@
 
 use crate::*;
 
-pub(crate) mod depth_plane;
 mod instances;
-mod lod;
 pub(crate) mod overlay;
 mod upload;
-pub(crate) use lod::object_screen_size;
-
-/// What `Renderer::set_sky_textures_vanilla` was given last.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct SkyTextures {
-    pub(crate) gradients: [TextureId; 3],
-    pub(crate) clouds: Option<TextureId>,
-    pub(crate) vanilla_clouds: Option<TextureId>,
-    pub(crate) sun: Option<TextureId>,
-}
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct InstanceBounds {
@@ -41,13 +29,9 @@ pub(crate) const CULL_BLOCK: usize = 128;
 pub(crate) const CULL_BLOCK_REBUILDS: usize = 8;
 
 pub(crate) fn transform_scale(transform: Mat4) -> f32 {
-    transform
-        .x_axis
-        .truncate()
-        .length_squared()
+    transform.x_axis.truncate().length_squared()
         .max(transform.y_axis.truncate().length_squared())
-        .max(transform.z_axis.truncate().length_squared())
-        .sqrt()
+        .max(transform.z_axis.truncate().length_squared()).sqrt()
 }
 
 /// The ordered world passes used by OMSI for ground and scenery geometry.
@@ -84,53 +68,15 @@ impl RenderPhase {
     ];
 }
 
-#[repr(C, align(64))]
 pub struct Instance {
-    pub mesh: MeshId,
-    /// World position of the instance's local frame.
-    pub origin: DVec3,
-    /// Transformed local bounds, refreshed with the GPU instance data. The floating
-    /// render origin is applied per view, so changing it cannot leave stale spheres.
-    pub(crate) bounds: InstanceBounds,
-    /// Screen-size range [min, max) in which this instance is drawn (`[LOD]` levels).
-    pub lod: (f32, f32),
-    /// The whole object this mesh belongs to (see `set_object_culling`): the radius of a
-    /// sphere about `origin` that holds all of it (0 = the mesh is judged on its own sphere),
-    /// its `[detail_factor]` and whether it is kept at any distance (`[noDistanceCheck]`).
-    pub object_radius: f32,
-    pub detail: f32,
-    pub any_distance: bool,
-    pub visible: bool,
-    /// Seen only in the mirrors and other views drawn into textures, not in the window's
-    /// picture: the driver at the wheel while the player looks from the driver's seat (the
-    /// figure would fill the view, but the mirrors show him as OMSI does).
-    pub mirror_only: bool,
-    /// A vehicle's flat shadow blob (`[isshadow]`, a surface). It is drawn always, as OMSI
-    /// draws it: it stood in for the sun shadow map only while that was off, and with the
-    /// map on (the usual case, Enhanced always) no bus had anything under it - the sun's
-    /// shadow falls beside the bus at any but a noon sun, while the blob is the sky light
-    /// the body keeps off the road, which no shadow map and no screen-space AO supplies.
-    pub blob: bool,
-    /// Surface geometry classification (roads, markings, crossings), used for culling and
-    /// weather/shading. `surface_bias` independently selects the vertex shader's depth pull.
-    pub surface: bool,
-    /// It may cast a sun shadow: every ordinary instance, no surface - a surface lies on
-    /// the ground, and a caster in one plane with what it falls on paints dark patches into
-    /// it - except a spline standing clear of the ground (a bridge deck, an elevated
-    /// railway), which is raised with `set_casts_shadow`.
-    pub casts_shadow: bool,
-    /// The model marks the mesh `[shadow]`: one OMSI casts a shadow from (with the
-    /// option `omsi_shadow_casters` only these do).
-    pub omsi_caster: bool,
-    /// Drawn only while the camera stands in this area of the ground (world x0, y0, x1, y1):
-    /// a stand-in for far tiles, which OMSI has loaded only around its own tile (see
-    /// `set_near_only`).
-    pub near_only: Option<[f64; 4]>,
     /// Creation order, preserved when moved into a recycled GPU slot. Transparent
     /// layers of one model must keep this order independently of their slot ids.
     pub(crate) draw_order: u64,
+    pub mesh: MeshId,
     /// Transform relative to `origin` (rotation/scale plus a small translation).
     pub transform: Mat4,
+    /// World position of the instance's local frame.
+    pub origin: DVec3,
     /// Material per mesh material slot.
     pub materials: Vec<MaterialId>,
     /// Dynamic parameters: per material slot alpha multiplier; per instance visibility and
@@ -140,6 +86,7 @@ pub struct Instance {
     pub slot_light: Vec<f32>,
     /// Per material slot: is the `[matl_item]` variant (night map) active (0/1).
     pub slot_night: Vec<f32>,
+    pub visible: bool,
     /// `[texcoordtransX/Y]` offset per material slot: every band of the SD200's roller
     /// blind scrolls on its own, so one offset for the whole mesh is not enough.
     pub slot_uv: Vec<[f32; 2]>,
@@ -152,6 +99,12 @@ pub struct Instance {
     pub interior_lamps: u32,
     /// First entry of this instance in the per-draw storage buffers (set by `prepare`).
     pub(crate) base: u32,
+    /// Transformed local bounds, refreshed with the GPU instance data. The floating
+    /// render origin is applied per view, so changing it cannot leave stale spheres.
+    pub(crate) bounds: InstanceBounds,
+    /// Surface geometry classification (roads, markings, crossings), used for culling and
+    /// weather/shading. `surface_bias` independently selects the vertex shader's depth pull.
+    pub surface: bool,
     /// `[rendertype] presurface`: drawn before terrain, including blended materials whose
     /// transparent texels write depth to reveal excavations below the ground.
     pub presurface: bool,
@@ -164,12 +117,42 @@ pub struct Instance {
     /// OMSI sorts blended spline pieces by their placement origin (horizontal distance), not
     /// the containing map tile's shared origin.
     pub blend_sort_origin: Option<DVec3>,
+    /// Screen-size range [min, max) in which this instance is drawn (`[LOD]` levels).
+    pub lod: (f32, f32),
+    /// A vehicle's flat shadow blob (`[isshadow]`, a surface). It is drawn always, as OMSI
+    /// draws it: it stood in for the sun shadow map only while that was off, and with the
+    /// map on (the usual case, Enhanced always) no bus had anything under it - the sun's
+    /// shadow falls beside the bus at any but a noon sun, while the blob is the sky light
+    /// the body keeps off the road, which no shadow map and no screen-space AO supplies.
+    pub blob: bool,
     /// A painted ground layer (`[groundtex]` through its brush mask): a surface that is the
     /// ground itself, so it does not get the roads' pull towards the camera (see vs_main).
     pub ground_layer: bool,
     /// A surface object (a crossing, markings) over the road splines. Legacy instances get a
     /// small view-space pull; ordered OMSI surfaces keep the flag for shading but skip it.
     pub decal: bool,
+    /// The whole object this mesh belongs to (see `set_object_culling`): the radius of a
+    /// sphere about `origin` that holds all of it (0 = the mesh is judged on its own sphere),
+    /// its `[detail_factor]` and whether it is kept at any distance (`[noDistanceCheck]`).
+    pub object_radius: f32,
+    pub detail: f32,
+    pub any_distance: bool,
+    /// Drawn only while the camera stands in this area of the ground (world x0, y0, x1, y1):
+    /// a stand-in for far tiles, which OMSI has loaded only around its own tile (see
+    /// `set_near_only`).
+    pub near_only: Option<[f64; 4]>,
+    /// Seen only in the mirrors and other views drawn into textures, not in the window's
+    /// picture: the driver at the wheel while the player looks from the driver's seat (the
+    /// figure would fill the view, but the mirrors show him as OMSI does).
+    pub mirror_only: bool,
+    /// The model marks the mesh `[shadow]`: one OMSI casts a shadow from (with the
+    /// option `omsi_shadow_casters` only these do).
+    pub omsi_caster: bool,
+    /// It may cast a sun shadow: every ordinary instance, no surface - a surface lies on
+    /// the ground, and a caster in one plane with what it falls on paints dark patches into
+    /// it - except a spline standing clear of the ground (a bridge deck, an elevated
+    /// railway), which is raised with `set_casts_shadow`.
+    pub casts_shadow: bool,
     /// Stable identity of a pole fixture hosting embedded virtual map lights.
     pub shadow_owner: Option<i64>,
     /// Part of a vehicle whose roof lies this high over its origin (model frame): what faces
@@ -177,9 +160,6 @@ pub struct Instance {
     /// it. (Only the vehicle the camera is in was spared, by its box; every other bus showed
     /// its saloon under snow through the windows.)
     pub roof: Option<f32>,
-    /// How much snow lies on the vehicle's roof (0..1, see road_snow.wgsl `vehicle_snow`),
-    /// where the roads' built-up snow keeps it; None shows the weather's snow on it.
-    pub roof_snow: Option<f32>,
     /// Drawn with every slot in model order among the blended draws, as Omsi.exe draws a
     /// model: mesh after mesh, each material subset with its own states and depth write
     /// (0x7c32c4 -> 0x7fd6c4, DrawSubset), not its opaque parts first. Set on the models
@@ -190,47 +170,15 @@ pub struct Instance {
     /// The draw order's depth step of each material slot (see `draw_order_level`): above 0
     /// only for a slot lying on an earlier surface of the same object (`overlay`).
     pub(crate) slot_levels: Vec<u8>,
-    pub(crate) slot_depth_floors: Vec<u8>,
-    pub(crate) slot_depth_caps: Vec<overlay::DepthCaps>,
-}
-
-impl Instance {
-    pub(crate) fn vehicle_part(&self) -> bool {
-        self.roof.is_some() && !self.blob && !self.surface
-    }
-}
-
-/// The rain the renderer draws round the camera (rain.wgsl): every drop is worked out on
-/// the GPU from these.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Rainfall {
-    /// How hard it rains (0..1; 0 nothing falls).
-    pub rate: f32,
-    /// The median volume diameter of its drops (mm).
-    pub drop_mm: f32,
-    /// The eye's velocity (m/s, world): the drops' streaks are their way against it.
-    pub eye_velocity: glam::Vec3,
-    /// The wind the drops drift with (m/s, world).
-    pub wind: glam::Vec3,
-    /// The `rain_quality` setting: 2 high, 1 medium, 0 low.
-    pub quality: u8,
 }
 
 pub struct Scene {
-    /// Which scene this is, different for every one made (`Renderer::new_scene`): what keeps
-    /// ids of the scene's meshes and instances can tell they belong to one replaced since.
-    pub serial: u64,
     pub meshes: Vec<GpuMesh>,
     pub textures: Vec<GpuTexture>,
     /// Texture slot read by procedural rain films.
     pub(crate) glass_slot: Option<TextureId>,
-    /// Visible instances with at least one rain-film slot whose alpha is > 0 (`set_params`).
-    pub(crate) active_film_instances: std::collections::HashSet<usize>,
     pub materials: Vec<Material>,
     pub instances: Vec<Instance>,
-    /// The trolleybus wire networks whose wires this scene already draws (by address: see
-    /// `omsi_scene::trolley_view`), so that each bus does not add a copy of them.
-    pub trolley_wire_drawn: Vec<usize>,
     /// World position everything is expressed relative to on the GPU (updated per frame).
     pub render_origin: DVec3,
     /// Point lights and coronas for the next frame (set by the app every frame).
@@ -240,8 +188,6 @@ pub struct Scene {
     pub interior_lights: Vec<PointLight>,
     pub(crate) interior_free: Vec<(u32, u32)>,
     pub coronas: Vec<Corona>,
-    /// The rain falling round the camera this frame (rain.wgsl; set by the app every frame).
-    pub rainfall: Rainfall,
     /// Smoke particles for the next frame (set by the app every frame).
     pub smoke: Vec<SmokeParticle>,
     pub(crate) smoke_buf: Option<wgpu::Buffer>,
@@ -252,9 +198,6 @@ pub struct Scene {
     /// (and whether the run belongs to the vehicle the camera is in, drawn after it)
     pub(crate) corona_runs: Vec<(u16, u32, u32, bool)>,
     pub(crate) model_buf: Option<GpuArray>,
-    /// Bumped each time every entry is laid out again (`prepare`): an entry's matrix of the
-    /// last frame is its own only while this stays (temporal upscaling's motion vectors).
-    pub(crate) model_epoch: u64,
     pub(crate) params_buf: Option<GpuArray>,
     pub(crate) light_buf: Option<GpuArray>,
     pub(crate) grid_buf: Option<GpuArray>,
@@ -266,19 +209,8 @@ pub struct Scene {
     /// The frame's draw list (see `Batch`), shared by the shadow, prepass and main passes.
     pub(crate) draw_buf: Option<GpuArray>,
     pub(crate) camera_bind_group: Option<wgpu::BindGroup>,
-    /// Which snow track field `camera_bind_group` binds (see `LightRes::snow_track_made`).
-    pub(crate) snow_track_seen: u32,
-    /// The same with slot 8 not the ground albedo picture, for the pass that draws into it
-    /// (a texture is not read and drawn into at once).
-    pub(crate) ground_camera_bind_group: Option<wgpu::BindGroup>,
     pub(crate) shadow_bind_group: Option<wgpu::BindGroup>,
-    /// As `shadow_bind_group`, with the precipitation roof map's camera.
-    pub(crate) precip_bind_group: Option<wgpu::BindGroup>,
     pub(crate) sky_bind_group: Option<wgpu::BindGroup>,
-    /// The textures `sky_bind_group` was made with (`set_sky_textures_vanilla`): the group
-    /// also binds the renderer's own sky buffers and cloud noise, so a rebuilt renderer
-    /// makes it again from these (`Renderer::rebuild_in_place`).
-    pub(crate) sky_textures: Option<SkyTextures>,
     /// HUD images drawn after the scene: (texture, rect in pixels x0,y0,x1,y1).
     pub overlays: Vec<(TextureId, [f32; 4])>,
     /// Overlay textures that hold premultiplied alpha (drawn by `omsi-ui`, e.g. the
@@ -338,24 +270,14 @@ pub struct Scene {
     pub(crate) grid_sent: Vec<u32>,
     /// The lamps in each cell while a grid is made, and the cells to compare.
     pub(crate) grid_counts: Vec<u8>,
-    /// How strongly each light of a grid cell lights the cell's middle (parallel to the
-    /// grid): a full cell keeps its strongest (see `Renderer::prepare_lights`).
-    pub(crate) grid_strength: Vec<f32>,
     pub(crate) grid_marks: Vec<bool>,
     /// The smoke's sprites, their order and the sorted list of the last `prepare_smoke`,
     /// kept for the next: every car's exhaust is thousands of sprites, and lists made anew
     /// each time grew by copying and went back to the system (see `grid_scratch`).
     pub(crate) smoke_scratch: (Vec<(f64, GpuCorona)>, Vec<(f64, u32)>, Vec<GpuCorona>),
-    /// The world's lamps that have a shadow map and the tile of each (the places of the lamps
-    /// in centimetres): they keep it against a lamp only a little stronger (`prepare_lights`).
-    pub(crate) lamp_slots: WorldSlots,
-    /// The same for the lamps of the player's saloon (`Cabin`).
-    pub(crate) cabin_slots: CabinSlots,
-    /// The lamps that hold a cube map (`CUBE_SLOTS`).
-    pub(crate) cube_slots: CubeSlots,
-    /// Where each of `interior_lights` hangs in the player's vehicle's frame, as last taken for
-    /// its tile (`lamp_tiles`).
-    pub(crate) cabin_places: Vec<Vec3>,
+    /// The street lamps that had a shadow map last frame (their places in centimetres):
+    /// they keep it against a lamp only a little stronger (`prepare_lights`).
+    pub(crate) lamp_shadow_last: Vec<[i64; 3]>,
     pub(crate) last_lights: Vec<u8>,
     /// Material bind groups and uniform buffers made since the last `prepare`, by what they
     /// hold: materials made in one go with the same textures and values share them (a C2's
@@ -399,15 +321,6 @@ impl Scene {
 }
 
 impl Scene {
-    /// Move the overlays from `start` on by `x` pixels across: a panel laid out at its own
-    /// origin, put where it shows.
-    pub fn shift_overlays(&mut self, start: usize, x: f32) {
-        for (_, rect) in &mut self.overlays[start..] {
-            rect[0] += x;
-            rect[2] += x;
-        }
-    }
-
     /// Bytes of one texture on the GPU (0 for a freed slot or an unknown id).
     pub fn texture_bytes_of(&self, id: TextureId) -> u64 {
         self.textures.get(id).map(|t| t.bytes).unwrap_or(0)
@@ -428,18 +341,10 @@ impl Scene {
 
     /// Bytes the meshes' pages take on the GPU, each page once, whatever share of it is in use.
     pub fn mesh_page_bytes(&self) -> u64 {
-        let shared: u64 = self
-            .mesh_pages
-            .iter()
-            .map(|p| p.vertex_cap + p.index_cap)
-            .sum();
+        let shared: u64 = self.mesh_pages.iter().map(|p| p.vertex_cap + p.index_cap).sum();
         // (a set: without base vertices every mesh has buffers of its own, thousands of them)
         let mut own: std::collections::HashSet<&wgpu::Buffer> = std::collections::HashSet::new();
-        for m in self
-            .meshes
-            .iter()
-            .filter(|m| m.page == u32::MAX && !m.ranges.is_empty())
-        {
+        for m in self.meshes.iter().filter(|m| m.page == u32::MAX && !m.ranges.is_empty()) {
             if own.insert(&m.vertex_buf) {
                 own.insert(&m.index_buf);
             }
@@ -452,17 +357,11 @@ impl Scene {
     pub fn gpu_bytes(&self) -> (u64, u64, u64) {
         let tex = self.textures.iter().map(|t| t.bytes).sum();
         let mesh = self.mesh_page_bytes();
-        let other = [
-            &self.model_buf,
-            &self.params_buf,
-            &self.light_buf,
-            &self.grid_buf,
-            &self.draw_buf,
-        ]
-        .iter()
-        .filter_map(|b| b.as_ref())
-        .map(|b| b.gpu_bytes())
-        .sum::<u64>()
+        let other = [&self.model_buf, &self.params_buf, &self.light_buf, &self.grid_buf, &self.draw_buf]
+            .iter()
+            .filter_map(|b| b.as_ref())
+            .map(|b| b.gpu_bytes())
+            .sum::<u64>()
             + self.corona_buf.as_ref().map_or(0, |b| b.size());
         (tex, mesh, other)
     }
